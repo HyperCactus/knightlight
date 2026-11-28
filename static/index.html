@@ -15,7 +15,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1" sizes="180x180" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/style.css?v=32" />
-    <link rel="stylesheet" href="/experience.css?v=32" />
+    <link rel="stylesheet" href="/experience.css?v=33" />
   </head>
   <body>
     <div class="app">
@@ -531,6 +531,9 @@
                 <span id="thinking-indicator" class="thinking" hidden
                   ><i></i><i></i><i></i
                 ></span>
+                <div class="turn-clock" id="play-clock" title="Your cumulative thinking time; pauses outside your turn">
+                  <span>Your turn time</span><strong id="play-clock-value">0:00</strong>
+                </div>
               </div>
               <div class="board-with-eval">
                 <div class="eval-rail" aria-label="Position evaluation">
@@ -547,8 +550,9 @@
                 <span id="play-turn">White to move · You</span
                 ><button class="text-button" id="play-flip">↻ Flip</button>
               </div>
-              <div class="board-guide">
-                Click or drag to move · Legal destinations appear when selected
+              <div class="board-guide capture-summary" aria-label="Captured pieces and material advantage">
+                <div><span class="capture-label">You captured</span><div class="capture-line"><span id="play-captured-white" class="captured-pieces">—</span><strong id="play-material-white" class="material-advantage"></strong></div></div>
+                <div><span class="capture-label">Opponent captured</span><div class="capture-line"><span id="play-captured-black" class="captured-pieces">—</span><strong id="play-material-black" class="material-advantage"></strong></div></div>
               </div>
               <div class="assist-toolbar" aria-label="Board assist">
                 <button
@@ -1356,9 +1360,10 @@
     <script src="/preferences.js?v=32"></script>
     <script src="/motion.js?v=32"></script>
     <script src="/assist.js?v=32"></script>
-    <script src="/app.js?v=32"></script>
+    <script src="/app.js?v=33"></script>
     <script src="/studio.js?v=32"></script>
-    <script src="/learning.js?v=32"></script>
+    <script src="/play-stats.js?v=1"></script>
+    <script src="/learning.js?v=33"></script>
     <script src="/lessons.js?v=32"></script>
     <script src="/library.js?v=32"></script>
     <script src="/experience.js?v=32"></script>

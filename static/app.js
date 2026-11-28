@@ -90,6 +90,7 @@ function setAttributeIfChanged(node, name, value) {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
 function renderBoard(name) {
+  if (name === "play" && typeof syncPlayStats === "function") syncPlayStats();
   if (name === "play" && typeof syncPlayActions === "function") syncPlayActions();
   const s = boards[name],
     el = $("#" + name + "-board"),
@@ -351,6 +352,7 @@ async function movePiece(name, from, to) {
   }
   stopSpeech();
   s.busy = true;
+  if (name === "play") syncPlayStats();
   try {
     const move = await choosePromotion(moves, s.turn);
     if (!move) return;
@@ -616,6 +618,7 @@ function finish(result) {
   boards.play.outcome = outcome;
   const completed = (completedGame = { session: sessionId, outcome });
   gameFinished = true;
+  syncPlayStats();
   coachRequestId++;
   $("#play-turn").textContent = "Game over";
   message("play", outcome, "success");
@@ -680,6 +683,7 @@ function navigate(page) {
     games: "Your games, collected.",
     settings: "Make it yours.",
   }[page];
+  if (typeof syncPlayStats === "function") syncPlayStats();
 }
 document
   .querySelectorAll(".nav")

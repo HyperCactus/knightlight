@@ -879,6 +879,7 @@ function persistBoard() {
       undoFen,
       undoMoves,
       startedAt: practiceStartedAt,
+      turnTimeMs: typeof thinkingTimeMs === "function" ? thinkingTimeMs() : 0,
     }),
   );
 }
@@ -892,6 +893,7 @@ async function restoreGame() {
     await setBoard("play", saved.fen);
     playedMoves = saved.moves;
     sessionId = saved.session;
+    restoreThinkingTime(saved.turnTimeMs);
     gameOpponentRating = saved.rating;
     practiceStartedAt = saved.startedAt || new Date().toISOString();
     undoFen = saved.undoFen;
