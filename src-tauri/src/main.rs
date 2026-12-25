@@ -68,6 +68,17 @@ fn main() {
             let status = MenuItem::with_id(app, "updates-status", "Updates checked in background", false, None::<&str>)?;
             app.manage(updates::Updates::new(profile.clone(), status.clone(), automatic.clone()));
             let file = Submenu::with_items(app, "Knightlight", true, &[&browser, &data, &check, &automatic, &status, &quit])?;
+            if cfg!(target_os = "macos") {
+                let settings = MenuItem::with_id(
+                    app,
+                    "settings",
+                    "Settings…",
+                    true,
+                    Some("CmdOrCtrl+Comma"),
+                )?;
+                file.prepend(&PredefinedMenuItem::separator(app)?)?;
+                file.prepend(&settings)?;
+            }
             updates::start(app.handle().clone());
             let edit = Submenu::with_items(app, "Edit", true, &[
                 &PredefinedMenuItem::undo(app, None)?,
@@ -86,6 +97,16 @@ fn main() {
                 }
                 "data" => {
                     let _ = open::that(&profile);
+                }
+                "settings" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                        let _ = window.eval(r#"
+                            if (!document.querySelector("dialog[open]"))
+                                document.querySelector('.nav[data-page="settings"]:not(.active)')?.click();
+                        "#);
+                    }
                 }
                 "quit" => app.exit(0),
                 "updates-check" => updates::check(app.clone(), true),
