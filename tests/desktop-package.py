@@ -1,4 +1,5 @@
 """Offline package smoke test. No browser, speakers, real history, or external network."""
+import argparse
 import hashlib
 import json
 import os
@@ -8,7 +9,9 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-RESOURCES = ROOT / "src-tauri/resources"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--resources", type=Path, default=ROOT / "src-tauri/resources")
+RESOURCES = parser.parse_args().resources.resolve()
 manifest = json.loads((RESOURCES / "manifest.json").read_text())
 for name, record in manifest.items():
     path = RESOURCES / name

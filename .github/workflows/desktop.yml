@@ -130,9 +130,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: python scripts/build-desktop.py --public-release --use-exported-model --bundles ${{ matrix.bundles }}
       - name: Verify isolated AppImage backend lifecycle
+        if: runner.os != 'macOS'
         run: python tests/desktop-backend.py
       - name: Verify frozen workers and packaged resources silently
+        if: runner.os != 'macOS'
         run: python tests/desktop-package.py
+      - name: Verify installed Mac app from DMG and signed updater archive
+        if: runner.os == 'macOS'
+        run: python tests/desktop-macos.py dist
       - name: Verify native window and settings across relaunch (muted)
         if: runner.os == 'Linux'
         run: python tests/desktop-window.py

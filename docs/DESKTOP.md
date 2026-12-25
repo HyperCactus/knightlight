@@ -26,7 +26,18 @@ Updates follow successfully built releases from `origin/main`; installed applica
 
 ## First launch
 
-Updater signatures are enabled, but installers do not yet have Windows publisher certificates or Apple notarization. Windows may display its unknown-publisher prompt. For a macOS build you trust, use **System Settings → Privacy & Security → Open Anyway** after attempting to open it. On Windows, an unknown-publisher prompt may offer **More info → Run anyway**; check that you downloaded the file from this repository. On macOS, if your system refuses the app and does not offer **Open Anyway**, see [Apple’s guidance](https://support.apple.com/102445). Do not disable system-wide security settings. Removing these first-launch prompts requires the publisher’s signing certificates and Apple notarization.
+**Mac says “Knightlight.app” is damaged.** Cancel the alert. Version 0.2.14 shipped without a signature covering the app bundle. Download a newer DMG from [Releases](https://github.com/HyperCactus/knightlight/releases/latest), drag the app to Applications, choose **Replace**, then eject the disk image. Open the copy in Applications. Your games and settings live in a separate folder.
+
+If a new copy still says it is damaged, leave it closed. Compare the download with the matching entry in the release’s `SHA256SUMS`. If you installed the Apple Silicon version, you can run these checks in Terminal.
+
+```sh
+shasum -a 256 ~/Downloads/Knightlight_*_aarch64.dmg
+codesign --verify --deep --strict --verbose=2 /Applications/Knightlight.app
+```
+
+**Mac can’t verify the developer.** Knightlight uses an [ad hoc signature](https://v2.tauri.app/distribute/sign/macos/) to seal the app. It has no Developer ID or Apple notarization. If you trust the download and macOS shows only this developer warning, follow [Apple’s first-launch instructions](https://support.apple.com/102445) under **System Settings → Privacy & Security → Open Anyway**. Keep Gatekeeper enabled.
+
+**Windows shows an unknown publisher.** Check that you downloaded the installer from this repository. If you trust it, Windows may offer **More info → Run anyway**. Knightlight’s updater verifies a separate signature on each update.
 
 The shell uses your OS webview rather than shipping Chromium. Desktop Maia inference uses the same unchanged weights exported to ONNX; packaging checks its legal move probabilities against the original PyTorch model across 99 varied positions. PyTorch is used only during the build, and is excluded from the installer. Speech retains the existing Kokoro model and voices. The optional Lessac voice is omitted from public installers because its redistribution terms are unclear; existing local installations are untouched. The full offline package is substantially larger than the shell because it includes the unchanged neural voice and opponent model. CPU inference avoids CUDA downloads and does not require a GPU. Models stay on disk until needed; familiar opening replies work while the opponent warms up.
 

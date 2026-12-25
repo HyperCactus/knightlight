@@ -19,7 +19,7 @@ Download the file for your computer from the [latest release](https://github.com
 
 macOS 14+ and 64-bit Windows/Linux are supported; DEB builds target Ubuntu 24.04+, Zorin 18+, and Debian 13+. No Rust, Python, or model setup is needed. Windows may download Microsoft's WebView2 runtime during installation. The app works offline afterward.
 
-Installers are not yet publisher-signed or Apple-notarized, so your system may ask for permission to open them. See the [installation guide](docs/DESKTOP.md#first-launch) for help, portable Linux AppImages, updates, and data migration.
+Mac users who see **“Knightlight.app” is damaged** on version 0.2.14 or earlier should replace the app with the latest DMG. macOS may still ask for approval because Knightlight uses an ad hoc signature and has no Apple notarization. See the [first-launch guide](docs/DESKTOP.md#first-launch) for help with Mac and Windows prompts.
 
 ## Features
 

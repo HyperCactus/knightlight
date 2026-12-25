@@ -89,7 +89,12 @@ def stage(force=False, use_exported=False, public_release=False):
     engine = Path(os.environ.get("STOCKFISH", ROOT / ("vendor/stockfish/usr/games/stockfish.exe" if os.name == "nt" else "vendor/stockfish/usr/games/stockfish")))
     if not engine.is_file():
         raise SystemExit("Set STOCKFISH to a native Stockfish executable, or run scripts/setup-desktop.py.")
-    copy(engine, STAGE / "bin" / ("stockfish.exe" if os.name == "nt" else "stockfish"))
+    packaged_engine = STAGE / "bin" / ("stockfish.exe" if os.name == "nt" else "stockfish")
+    copy(engine, packaged_engine)
+    if sys.platform == "darwin":
+        # Tauri seals resources as data. Sign the bundled engine itself before
+        # hashing it. PyInstaller already signs the worker and its libraries.
+        run("codesign", "--force", "--sign", os.environ.get("APPLE_SIGNING_IDENTITY") or "-", packaged_engine)
     freeze(force)
     notices = STAGE / "notices"
     run(python("speech"), ROOT / "scripts/collect-desktop-licenses.py", notices / "python-runtime")

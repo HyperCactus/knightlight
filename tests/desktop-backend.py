@@ -14,12 +14,13 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--binary', type=Path, default=ROOT / 'src-tauri/target/release' / ('knightlight-desktop.exe' if os.name == 'nt' else 'knightlight-desktop'))
+parser.add_argument('--resources', type=Path, default=ROOT / 'src-tauri/resources')
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix='knightlight-child-') as directory:
     profile = Path(directory) / 'profile'
     ports = []
     for iteration in range(2):
-        env = {**os.environ, 'KNIGHTLIGHT_PROFILE': str(profile), 'KNIGHTLIGHT_RESOURCES': str(ROOT / 'src-tauri/resources')}
+        env = {**os.environ, 'KNIGHTLIGHT_PROFILE': str(profile), 'KNIGHTLIGHT_RESOURCES': str(args.resources.resolve())}
         with (Path(directory) / 'stderr.log').open('w+') as stderr:
             child = subprocess.Popen([str(args.binary.resolve()), '--knightlight-backend'], env=env,
                                      cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)

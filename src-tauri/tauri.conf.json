@@ -61,6 +61,7 @@
     },
     "macOS": {
       "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
       "dmg": {
         "background": "installer/macos-background.png",
         "windowSize": {

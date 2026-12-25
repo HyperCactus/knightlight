@@ -8,8 +8,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-def module(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / 'scripts' / f'{name}.py')
+def module(name, folder='scripts'):
+    spec = importlib.util.spec_from_file_location(name, ROOT / folder / f'{name}.py')
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -20,8 +20,29 @@ public = module('public-source')
 setup = module('setup-desktop')
 build = module('build-desktop')
 linux_sources = module('collect-linux-sources')
+mac = module('desktop-macos', 'tests')
 
 class Publishing(unittest.TestCase):
+    def test_mac_linker_signature_alone_is_not_a_signed_bundle(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "Knightlight.app"
+            binary = app / "Contents/MacOS/knightlight-desktop"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            with self.assertRaisesRegex(RuntimeError, "Missing Mac bundle signature"):
+                mac.verify(app, "arm64", "0.2.15")
+            seal = app / "Contents/_CodeSignature/CodeResources"
+            seal.parent.mkdir()
+            seal.touch()
+            info = {"CFBundleIdentifier": "app.knightlight.desktop",
+                    "CFBundleShortVersionString": "0.2.15", "CFBundleExecutable": binary.name}
+            (app / "Contents/Info.plist").write_bytes(mac.plistlib.dumps(info))
+            with patch.object(mac.subprocess, "run", side_effect=mac.subprocess.CalledProcessError(1, "codesign")) as run:
+                with self.assertRaises(mac.subprocess.CalledProcessError):
+                    mac.verify(app, "arm64", "0.2.15")
+                run.assert_called_once_with(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], check=True)
+
     def test_native_library_owners_ignore_diversions_and_unrelated_sdks(self):
         from unittest.mock import patch
         listing = '\n'.join([
@@ -109,6 +130,7 @@ class Publishing(unittest.TestCase):
             config = json.loads((path / 'src-tauri/tauri.conf.json').read_text())
             self.assertEqual(config['version'], '0.2.123')
             self.assertTrue(config['bundle']['createUpdaterArtifacts'])
+            self.assertEqual(config['bundle']['macOS']['signingIdentity'], '-')
             with self.assertRaises(ValueError):
                 prepare.prepare(path, '../invalid')
 
