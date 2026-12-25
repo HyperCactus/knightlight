@@ -4,6 +4,7 @@ from piper import PiperVoice, SynthesisConfig
 from piper.config import PiperConfig
 import onnxruntime as ort
 import time
+import tempfile
 import numpy as np
 import soundfile as sf
 
@@ -13,6 +14,26 @@ options.inter_op_num_threads = 1
 root = pathlib.Path('data/audio'); root.mkdir(parents=True, exist_ok=True)
 kokoro = None
 piper = None
+espeak_directory = None
+
+def espeak_config():
+    # eSpeak NG stores the data directory in a 160-byte buffer on Unix.
+    # A long install path silently falls back to the package builder's machine.
+    # Give it a short, private parent directory. The phonemizer resolves the
+    # parent, then eSpeak itself opens the child link to the original data.
+    global espeak_directory
+    if os.name != 'posix':
+        return None
+    import espeakng_loader
+    from kokoro_onnx.config import EspeakConfig
+    data = pathlib.Path(espeakng_loader.get_data_path()).resolve()
+    if len(os.fsencode(data)) < 150:
+        return None
+    if espeak_directory is None:
+        directory = tempfile.TemporaryDirectory(prefix='knightlight-voice-', dir='/tmp')
+        (pathlib.Path(directory.name) / 'espeak-ng-data').symlink_to(data, target_is_directory=True)
+        espeak_directory = directory
+    return EspeakConfig(data_path=espeak_directory.name)
 
 def load_kokoro():
     global kokoro
@@ -28,7 +49,8 @@ def load_kokoro():
                 result = session.run(outputs, feed)
                 result[0] = result[0].reshape(-1)
                 return result
-        kokoro = Kokoro.from_session(CommunitySession(), str(pathlib.Path(os.environ.get('KNIGHTLIGHT_RESOURCES', '.')) / 'vendor/kokoro/voices.npz'))
+        kokoro = Kokoro.from_session(CommunitySession(), str(pathlib.Path(os.environ.get('KNIGHTLIGHT_RESOURCES', '.')) / 'vendor/kokoro/voices.npz'),
+                                     espeak_config=espeak_config())
     return kokoro
 
 def load_piper():

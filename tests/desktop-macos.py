@@ -45,8 +45,9 @@ def check(dist):
     with tempfile.TemporaryDirectory(prefix="knightlight-mac-") as directory:
         root = Path(directory)
         mount = root / "volume"
-        installed = root / "Applications/Knightlight.app"
-        installed.parent.mkdir()
+        # Exercise eSpeak's path limit even when the runner has a short TMPDIR.
+        installed = root / "Knightlight macOS installation with a long path and spaces/Applications/Knightlight.app"
+        installed.parent.mkdir(parents=True)
         subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg], check=True)
         try:
             subprocess.run(["ditto", mount / "Knightlight.app", installed], check=True)
