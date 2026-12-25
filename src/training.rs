@@ -208,14 +208,16 @@ pub fn describe(
 }
 pub fn enrich(m: &mut ReviewMove) {
     m.evidence = crate::tactics::for_review(m);
-    if let Some(f) = m
-        .evidence
-        .iter()
-        .find(|f| matches!(f.theme.as_str(), "Forks & double attacks" | "Pins"))
-    {
+    let mating_move = m.best_mate.is_some_and(|n| n > 0) && (m.loss > 80 || m.best == m.uci);
+    if mating_move || m.san.ends_with('#') {
+        m.theme = "Checkmate patterns".into();
+    } else if let Some(f) = m.evidence.iter().find(|f| {
+        matches!(f.theme.as_str(), "Forks & double attacks" | "Pins")
+            && (m.loss > 80 || matches!(f.context, Some(crate::tactics::EvidenceContext::Played)))
+    }) {
         m.theme = f.theme.clone();
     }
-    // Regenerate prose when reading older caches; engine results remain reusable.
+    // The diagrams, review text and voice all use the same verified facts.
     let conclusion = match m.grade.as_str() {
         "best" if m.best != m.uci => "Strong move.",
         "best" => "Best move.",
@@ -225,59 +227,67 @@ pub fn enrich(m: &mut ReviewMove) {
         "mistake" => "A mistake.",
         _ => "A blunder.",
     };
-    let mut detail = m
-        .evidence
-        .first()
-        .map(|f| {
-            format!(
-                "{} {}{}",
-                f.introduction,
-                f.text,
-                f.outlook
-                    .as_ref()
-                    .map(|o| format!(" {}", o.text))
-                    .unwrap_or_default()
-            )
-            .trim()
-            .to_string()
-        })
-        .unwrap_or_default();
-    if position(&m.after).is_ok_and(|p| p.is_checkmate()) {
-        detail = "Checkmate: the king has no legal escape, capture, or block.".into();
-    } else if m.mate.is_some_and(|n| n > 0) && m.loss > 80 {
-        detail = format!(
-            "This allows a forced mate in {} with best play. {}",
-            m.mate.unwrap(),
-            detail
-        );
-    }
-    m.explanation = format!("{}. {conclusion} {detail}", m.san);
-    if m.best != m.uci && m.loss > 80 {
-        if let Some(better) = m
-            .evidence
-            .iter()
-            .find(|f| f.title.starts_with("Better plan"))
-        {
-            if m.evidence
-                .first()
-                .is_none_or(|first| first.text != better.text || first.fen != better.fen)
-            {
-                m.explanation.push_str(&format!(
-                    " {} {}{}",
-                    better.introduction,
-                    better.text,
-                    better
-                        .outlook
-                        .as_ref()
-                        .map(|o| format!(" {}", o.text))
-                        .unwrap_or_default()
-                ));
-            }
+    let mut sentences = vec![format!("{}. {conclusion}", m.san)];
+    if m.loss > 80 {
+        if let Some(n) = m.mate.filter(|&n| n > 1) {
+            sentences.push(format!("This allows mate in {n}."));
+        } else if let Some(n) = m.best_mate.filter(|&n| n > 0) {
+            sentences.push(if n == 1 {
+                "There was a checkmate in one.".into()
+            } else {
+                format!("There was a forced mate in {n}.")
+            });
         }
     }
+    // Reserve space for the alternative when a reply explains the mistake.
+    let first = m.evidence.first();
+    let alternative = first.and_then(|fact| {
+        if m.loss <= 80
+            || !matches!(
+                fact.context,
+                Some(crate::tactics::EvidenceContext::OpponentReply)
+            )
+        {
+            return None;
+        }
+        m.evidence.iter().find(|f| {
+            matches!(
+                f.context,
+                Some(crate::tactics::EvidenceContext::Alternative)
+            )
+        })
+    });
+    for fact in first.into_iter().chain(alternative) {
+        if !fact.introduction.is_empty() {
+            sentences.push(fact.introduction.clone());
+        }
+        if fact.introduction.is_empty() || !fact.text.contains(" repositions ") {
+            if fact.title.ends_with("Checkmate") {
+                let reason = fact
+                    .text
+                    .split_once("delivers checkmate. ")
+                    .map(|(_, reason)| reason);
+                if let Some(reason) = reason {
+                    sentences.push(format!("Checkmate. {reason}"));
+                } else {
+                    sentences.push(fact.text.clone());
+                }
+            } else {
+                sentences.push(fact.text.clone());
+            }
+        }
+        if let Some(plan) = &fact.outlook {
+            sentences.push(plan.text.clone());
+        }
+    }
+    m.explanation = sentences.join(" ");
     m.review_pace = crate::review_pacing::assess(m, None);
 }
+pub fn move_accuracy(m: &ReviewMove) -> f64 {
+    100.0 * (-(m.loss.clamp(0, 1000) as f64) / 300.0).exp()
+}
 fn refresh_player(review: &mut Review, game: &Game, player: &str) {
+    let player = game.player(player);
     for m in &mut review.moves {
         m.player = if m.before.split_whitespace().nth(1) == Some("w") {
             game.white.eq_ignore_ascii_case(player)
@@ -291,12 +301,60 @@ fn refresh_player(review: &mut Review, game: &Game, player: &str) {
     review.accuracy = if mine.is_empty() {
         0.0
     } else {
-        mine.iter()
-            .map(|m| 100.0 * (-(m.loss.min(1000) as f64) / 300.0).exp())
-            .sum::<f64>()
-            / mine.len() as f64
+        mine.iter().copied().map(move_accuracy).sum::<f64>() / mine.len() as f64
     };
 }
+const REVIEW_VERSION: u8 = 3;
+
+// Two shallow searches can disagree about a forcing line, particularly a
+// sacrifice that remains winning. Check the reply first so its continuation
+// is in the engine's table when comparing the original candidates.
+pub fn verify_tactic(m: &ReviewMove) -> bool {
+    let sign = if m.before.split_whitespace().nth(1) == Some("w") {
+        1
+    } else {
+        -1
+    };
+    m.best != m.uci
+        && m.loss > 80
+        && m.eval_before * sign >= -150
+        && (m.san.ends_with('+') || (m.san.contains('x') && m.eval_after * sign >= 100))
+}
+
+fn verify_review(moves: &mut [ReviewMove], engine: &mut Engine) -> Result<(), String> {
+    let mut deeper = BTreeMap::new();
+    for (i, m) in moves.iter().enumerate().filter(|(_, m)| verify_tactic(m)) {
+        for (ply, board) in [(i + 1, &m.after), (i, &m.before)] {
+            if let std::collections::btree_map::Entry::Vacant(e) = deeper.entry(ply) {
+                e.insert(eval(engine, &position(board)?, 16)?);
+            }
+        }
+    }
+    // A board belongs to both neighbouring moves. Regrade each affected
+    // decision with the same score and line, including the opponent's reply.
+    for (i, m) in moves.iter_mut().enumerate() {
+        let (a, b) = (deeper.get(&i), deeper.get(&(i + 1)));
+        if a.is_none() && b.is_none() {
+            continue;
+        }
+        let p = position(&m.before)?;
+        let sign = if p.turn() == Color::White { 1 } else { -1 };
+        let cached = |score, mate, line: &[LineMove]| Evaluation {
+            score,
+            mate,
+            pv: line.iter().map(|step| step.uci.clone()).collect(),
+        };
+        let a = a
+            .cloned()
+            .unwrap_or_else(|| cached(m.eval_before * sign, m.best_mate, &m.best_line));
+        let b = b
+            .cloned()
+            .unwrap_or_else(|| cached(-m.eval_after * sign, m.mate, &m.reply_line));
+        *m = describe(&p, &m.uci, &a, &b, m.ply, m.player);
+    }
+    Ok(())
+}
+
 pub fn review(game: &Game, player: &str) -> Result<Review, String> {
     let id = key(&("review-v3", &game.moves, &game.white, &game.black));
     let path = format!("data/reviews/{id}.json");
@@ -304,13 +362,13 @@ pub fn review(game: &Game, player: &str) -> Result<Review, String> {
         if let Ok(mut r) = serde_json::from_slice::<Review>(&bytes) {
             // Engine results are reusable, ownership and player totals are not.
             refresh_player(&mut r, game, player);
-            let needs_migration = r.analysis_version < 2;
+            let needs_migration = r.analysis_version < REVIEW_VERSION;
             let mut engine = None;
             for m in &mut r.moves {
                 let p = position(&m.before)?;
                 let signed_score = m.eval_before * if p.turn() == Color::White { 1 } else { -1 };
                 let legacy_mate = m.best_mate.is_none() && signed_score >= 9000;
-                if needs_migration
+                if r.analysis_version < 2
                     && (legacy_mate
                         || (r.analysis_version < 1
                             && crate::exchange::needs_verification(&p, &m.best)))
@@ -326,10 +384,16 @@ pub fn review(game: &Game, player: &str) -> Result<Review, String> {
                     enrich(m);
                 }
             }
+            if needs_migration && r.moves.iter().any(verify_tactic) {
+                if engine.is_none() {
+                    engine = Some(Engine::new()?);
+                }
+                verify_review(&mut r.moves, engine.as_mut().unwrap())?;
+            }
             refresh_player(&mut r, game, player);
             crate::review_pacing::refresh(&mut r.moves);
             if needs_migration {
-                r.analysis_version = 2;
+                r.analysis_version = REVIEW_VERSION;
                 write_review(&path, &r)?;
             }
             return Ok(r);
@@ -346,11 +410,12 @@ pub fn review(game: &Game, player: &str) -> Result<Review, String> {
     for p in &positions {
         evals.push(eval(&mut engine, p, 10)?);
     }
-    let moves: Vec<_> = game
+    let mut moves: Vec<_> = game
         .moves
         .iter()
         .enumerate()
         .map(|(i, u)| {
+            let player = game.player(player);
             let mine = if positions[i].turn() == Color::White {
                 game.white.eq_ignore_ascii_case(player)
             } else {
@@ -359,23 +424,16 @@ pub fn review(game: &Game, player: &str) -> Result<Review, String> {
             describe(&positions[i], u, &evals[i], &evals[i + 1], i, mine)
         })
         .collect();
-    let my: Vec<_> = moves.iter().filter(|m| m.player).collect();
-    let accuracy = if my.is_empty() {
-        0.0
-    } else {
-        my.iter()
-            .map(|m| 100.0 * (-(m.loss.min(1000) as f64) / 300.0).exp())
-            .sum::<f64>()
-            / my.len() as f64
-    };
+    verify_review(&mut moves, &mut engine)?;
     let mut result = Review {
-        accuracy,
-        blunders: my.iter().filter(|m| m.grade == "blunder").count(),
-        mistakes: my.iter().filter(|m| m.grade == "mistake").count(),
+        accuracy: 0.,
+        blunders: 0,
+        mistakes: 0,
         moves,
         depth: 10,
-        analysis_version: 2,
+        analysis_version: REVIEW_VERSION,
     };
+    refresh_player(&mut result, game, player);
     crate::review_pacing::refresh(&mut result.moves);
     std::fs::create_dir_all("data/reviews").map_err(|e| e.to_string())?;
     write_review(&path, &result)?;
@@ -466,13 +524,7 @@ pub fn features(p: &Chess, score: i32) -> [f64; 10] {
     ]
 }
 impl Learner {
-    pub fn rated_outcome(&mut self, session: &str, result: &str, opponent: i32) {
-        let score = match result {
-            "1-0" => 1.0,
-            "0-1" => 0.0,
-            "1/2-1/2" => 0.5,
-            _ => return,
-        };
+    pub fn rated_outcome(&mut self, session: &str, score: f64, opponent: i32) {
         if !self.seen.insert(format!("elo:{session}")) {
             return;
         }
@@ -516,13 +568,7 @@ impl Learner {
         let z = self.weights.iter().zip(x).map(|(w, x)| w * x).sum::<f64>();
         1.0 / (1.0 + (-z.clamp(-20.0, 20.0)).exp())
     }
-    pub fn outcome(&mut self, session: &str, result: &str) {
-        let score = match result {
-            "1-0" => 1.0,
-            "0-1" => 0.0,
-            "1/2-1/2" => 0.5,
-            _ => return,
-        };
+    pub fn outcome(&mut self, session: &str, score: f64) {
         if !self.seen.insert(format!("result:{session}")) {
             return;
         }
@@ -604,12 +650,12 @@ mod tests {
     fn outcomes_adapt_once() {
         let mut l = Learner::default();
         let initial = l.skill;
-        l.outcome("win", "1-0");
+        l.outcome("win", 1.0);
         assert!(l.skill > initial);
         let after = l.skill;
-        l.outcome("win", "1-0");
+        l.outcome("win", 1.0);
         assert_eq!(after, l.skill);
-        l.outcome("loss", "0-1");
+        l.outcome("loss", 0.0);
         assert!(l.skill < after);
     }
     #[test]

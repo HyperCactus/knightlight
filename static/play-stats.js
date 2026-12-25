@@ -65,6 +65,10 @@ function syncPlayStats() {
     const { captured, balance } = gameMaterialSummary(playedMoves);
     for (const side of ["white", "black"]) {
       const row = $("#play-captured-" + side), counts = {};
+      const own = side === (boards.play.playerSide || "white");
+      const groupRow = row.parentElement.parentElement;
+      groupRow.querySelector(".capture-label").textContent = own ? "You captured" : "Opponent captured";
+      groupRow.style.order = own ? 0 : 1;
       for (const piece of captured[side]) counts[piece.toLowerCase()] = (counts[piece.toLowerCase()] || 0) + 1;
       row.replaceChildren();
       const descriptions = [];

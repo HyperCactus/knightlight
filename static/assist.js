@@ -13,13 +13,14 @@ function assistEnabled(name) {
   return preferences.assist || (name === "puzzle" && puzzleAutoAssist);
 }
 function assistSide(name) {
+  if (name === "play" || name === "opening" || name === "endgame") return boards[name].playerSide || "white";
   if (name === "puzzle")
     return currentPuzzle?.fen?.split(" ")[1] === "b" ? "black" : "white";
   if (name === "game") {
     if (typeof opponentChallenge !== "undefined" && opponentChallenge)
       return opponentChallenge.item.side;
     const game = data?.games[gameIndex];
-    if (game?.black?.toLowerCase() === data?.player?.toLowerCase())
+    if (game?.black?.toLowerCase() === playerInGame(game, data?.player))
       return "black";
   }
   return "white";
@@ -87,19 +88,19 @@ function renderAssist(name) {
       cacheAssist(result.threats);
       assistRequests.delete(key);
       // Applying a map never changes a position, turn, selection or request lock.
-      for (const target of ["puzzle", "play", "game"])
+      for (const target of ["puzzle", "play", "game", "opening", "endgame"])
         if (assistKey(boards[target].fen) === key) renderAssist(target);
     })
     .catch(() => {
       assistRequests.delete(key);
-      for (const target of ["puzzle", "play", "game"])
+      for (const target of ["puzzle", "play", "game", "opening", "endgame"])
         if (assistEnabled(target) && assistKey(boards[target].fen) === key)
           $("#" + target + "-board").dataset.assistStatus = "error";
     });
   assistRequests.set(key, request);
 }
 function syncAssist() {
-  for (const name of ["puzzle", "play", "game"]) renderAssist(name);
+  for (const name of ["puzzle", "play", "game", "opening", "endgame"]) renderAssist(name);
 }
 function resetPuzzleAssist() {
   puzzleAutoAssist = false;
@@ -113,7 +114,7 @@ function assistAfterMistake() {
   renderAssist("puzzle");
   return true;
 }
-for (const name of ["puzzle", "play", "game"])
+for (const name of ["puzzle", "play", "game", "opening", "endgame"])
   document
     .querySelector("#" + name + "-assist")
     .addEventListener("click", () =>

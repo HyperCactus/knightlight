@@ -115,28 +115,6 @@ pub struct Selection<'a> {
     pub review: bool,
     pub focus: &'a str,
 }
-/// Shared availability rule for recommendation and counts. Due retrievals remain
-/// available when a learner's rating changes; fresh examples target current skill.
-pub(crate) fn available(
-    puzzle: &Puzzle,
-    practice: &crate::practice::Practice,
-    rating: i32,
-    review: bool,
-    day: u64,
-) -> bool {
-    if practice.excluded_positions.contains(&puzzle.position_key) {
-        return false;
-    }
-    let card = practice.cards.get(&puzzle.id);
-    if review {
-        return card.is_some_and(|c| c.due <= day);
-    }
-    !practice.seen_positions.contains_key(&puzzle.position_key)
-        && card.is_none()
-        && puzzle
-            .rating
-            .is_none_or(|r| (r - (rating + 150)).abs() <= 500)
-}
 struct Ranked<'a> {
     puzzle: &'a Puzzle,
     score: f64,
@@ -162,7 +140,12 @@ impl Ord for Ranked<'_> {
             .then_with(|| other.index.cmp(&self.index))
     }
 }
-pub fn recommend(bank: &[Puzzle], personal: &[Puzzle], selection: &Selection<'_>) -> Vec<Puzzle> {
+pub fn recommend<'a>(
+    bank: &'a [Puzzle],
+    personal: &'a [Puzzle],
+    selection: &Selection<'_>,
+    mut visit: impl FnMut(&'a Puzzle, Option<&crate::practice::Card>, bool, bool),
+) -> Vec<Puzzle> {
     let Selection {
         practice,
         weaknesses,
@@ -171,15 +154,35 @@ pub fn recommend(bank: &[Puzzle], personal: &[Puzzle], selection: &Selection<'_>
         focus,
     } = selection;
     let day = crate::practice::today();
-    let mut identities = HashSet::new();
+    // Bank positions are unique after decode_bank and publish. Only the
+    // personal overlay can collide, so memory stays bounded by its size.
+    let mut overlay = HashSet::with_capacity(personal.len());
     let mut themes: HashMap<&str, BinaryHeap<Reverse<Ranked<'_>>>> = HashMap::new();
     // At most eighty results can be used from any one theme. Keep only that
     // theme's best eighty while scanning, rather than sorting the entire bank.
     for (index, p) in personal.iter().chain(bank).enumerate() {
-        if (*focus != "all" && p.theme != *focus)
-            || !available(p, practice, *rating, *review, day)
-            || !identities.insert(p.position_key.as_str())
-        {
+        let key = p.position_key.as_str();
+        let duplicate = if index < personal.len() {
+            !overlay.insert(key)
+        } else {
+            overlay.contains(key)
+        };
+        if duplicate || practice.excluded_positions.contains(key) {
+            continue;
+        }
+        let card = practice.cards.get(&p.id);
+        let missed = practice.unfinished.get(&p.id);
+        let due = card.is_some_and(|c| c.due <= day) || missed.is_some_and(|d| *d < day);
+        let available = if *review {
+            due
+        } else {
+            card.is_none()
+                && missed.is_none()
+                && p.rating.is_none_or(|r| (r - (*rating + 150)).abs() <= 500)
+                && !practice.seen_positions.contains_key(key)
+        };
+        visit(p, card, available, due);
+        if !available || (*focus != "all" && p.theme != *focus) {
             continue;
         }
         let weakness = weaknesses.get(&p.theme).copied().unwrap_or(0.0);
@@ -199,10 +202,10 @@ pub fn recommend(bank: &[Puzzle], personal: &[Puzzle], selection: &Selection<'_>
         let ranked = Ranked {
             puzzle: p,
             overdue: if *review {
-                practice
-                    .cards
-                    .get(&p.id)
-                    .map_or(0, |c| day.saturating_sub(c.due))
+                card.map_or_else(
+                    || missed.map_or(0, |d| day.saturating_sub(d + 1)),
+                    |c| day.saturating_sub(c.due),
+                )
             } else {
                 0
             },
@@ -224,7 +227,7 @@ pub fn recommend(bank: &[Puzzle], personal: &[Puzzle], selection: &Selection<'_>
         .flat_map(|h| h.into_iter().map(|r| r.0))
         .collect();
     candidates.sort_unstable_by(|a, b| b.cmp(a));
-    identities.clear();
+    let mut identities = HashSet::with_capacity(80);
     let mut counts = BTreeMap::<&str, usize>::new();
     let mut out = vec![];
     // Interleave themes in rounds, retaining targeted practice and diversity.
@@ -427,7 +430,7 @@ mod tests {
             review: false,
             focus: "all",
         };
-        let fresh = recommend(&bank, &[], &request);
+        let fresh = recommend(&bank, &[], &request, |_, _, _, _| {});
         assert_eq!(fresh.len(), 1);
         assert_eq!(fresh[0].position_key, "board-2");
         let review = recommend(
@@ -437,9 +440,44 @@ mod tests {
                 review: true,
                 ..request
             },
+            |_, _, _, _| {},
         );
         assert_eq!(review.len(), 1);
         assert_eq!(review[0].id, "test-1");
+    }
+    #[test]
+    fn skipped_misses_return_tomorrow_without_inflating_progress_or_counting_aliases() {
+        let bank = vec![puzzle(0, "Pins"), puzzle(1, "Pins"), puzzle(2, "Pins")];
+        let mut personal = puzzle(3, "Pins");
+        personal.position_key = bank[2].position_key.clone();
+        let day = crate::practice::today();
+        let mut p = crate::practice::Practice::default();
+        p.unfinished.insert("test-0".into(), day - 1);
+        p.unfinished.insert("test-1".into(), day);
+        let p: crate::practice::Practice =
+            serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        let mut counts = [0, 0, 0];
+        let items = recommend(
+            &bank,
+            &[personal.clone(), personal],
+            &Selection {
+                practice: &p,
+                weaknesses: &BTreeMap::new(),
+                rating: 2400,
+                review: true,
+                focus: "all",
+            },
+            |_, _, available, due| {
+                counts[0] += 1;
+                counts[1] += usize::from(available);
+                counts[2] += usize::from(due);
+            },
+        );
+        assert_eq!(counts, [3, 1, 1]);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "test-0");
+        assert!(p.cards.is_empty());
+        assert_eq!(p.xp, 0);
     }
     #[test]
     fn weaknesses_get_priority_without_repeating_one_theme_throughout_the_session() {
@@ -458,6 +496,7 @@ mod tests {
                 review: false,
                 focus: "all",
             },
+            |_, _, _, _| {},
         );
         assert!(list[..2].iter().all(|p| p.theme == "Pins"));
         assert_eq!(list[..6].iter().filter(|p| p.theme == "Pins").count(), 2);
@@ -516,10 +555,11 @@ mod tests {
                 review: true,
                 focus: "all",
             },
+            |_, _, _, _| {},
         );
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].id, bank[199].id);
-        let overview = crate::practice::overview(&practice, &selected);
+        let overview = crate::practice::overview(&practice, &selected, false);
         assert_eq!(overview["queue"].as_array().unwrap().len(), 1);
     }
 }

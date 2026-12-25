@@ -1,5 +1,6 @@
 // A single evidence model drives diagrams, explanations, and spoken coaching.
-let puzzleLessonRecord = null;
+let puzzleLessonRecord = null, firstDecision = null, retryLesson = null;
+let puzzleTest = null, practiceSelection = 0, drillReady = null;
 let activeDrill = null,
   puzzlePreview = null,
   practiceData = null;
@@ -30,10 +31,9 @@ let practiceFetchedAt = 0,
   practiceFetchedKey = "",
   gameOpponentRating = null;
 function practiceQuery() {
-  return `mode=${trainingReview ? "review" : "fresh"}&focus=${encodeURIComponent($("#training-focus").value || "all")}`;
+  return `mode=${trainingReview ? "review" : "fresh"}&focus=${encodeURIComponent($("#training-focus").value || "all")}&compact=true`;
 }
 let drillTranscript = [],
-  puzzleSpeech = "",
   drillLoading = false;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function element(tag, className, text) {
@@ -66,7 +66,7 @@ function updatePuzzleFeedback() {
   const caption = $("#puzzle-diagram-caption");
   const guide = feedback.parentElement.querySelector(".board-guide");
   const status = $("#puzzle-message");
-  feedback.textContent = status.textContent;
+  feedback.textContent = status.dataset.boardPrompt || status.textContent;
   feedback.className =
     "board-feedback " + status.className.replace(/^message\s*/, "");
   feedback.hidden = !status.textContent.trim() || !caption.hidden;
@@ -89,6 +89,12 @@ function drawEvidenceOverlay(name) {
     (footer || boardEl.closest(".board-with-eval") || boardEl).after(note);
     if (guide) note.append(guide);
     note.append(caption);
+    if (name === "game") {
+      const status = element("span", "explore-only");
+      status.id = "explore-note";
+      note.append(status);
+      column.querySelector(".review-transport").after(note);
+    }
     if (name === "puzzle") {
       const feedback = element("div", "board-feedback");
       feedback.id = "puzzle-board-feedback";
@@ -99,7 +105,7 @@ function drawEvidenceOverlay(name) {
   caption.hidden = !boards[name].evidence;
   const guide = caption.parentElement.querySelector(".board-guide");
   if (guide) guide.hidden = !caption.hidden;
-  caption.lastChild.hidden = visualLesson?.name === name;
+  caption.lastChild.hidden = visualLesson?.name === name || Boolean(boards[name].evidence?.inline);
   if (name === "puzzle") updatePuzzleFeedback();
   const fact = boards[name].evidence;
   caption.firstChild.textContent =
@@ -108,7 +114,9 @@ function drawEvidenceOverlay(name) {
       ? fact.arrows.some((a) => a.kind === "control")
         ? " · Teal: controlled squares"
         : fact.arrows.some((a) => a.kind === "support")
-          ? " · Blue: defending pieces"
+          ? fact.arrows.some((a) => a.kind === "pressure")
+            ? " · Gold attacks · Blue defends"
+            : " · Blue: defending pieces"
           : fact.arrows.some((a) => a.kind === "move")
             ? " · Arrow: move in this continuation"
             : fact.arrows.some((a) => a.kind === "capture")
@@ -248,7 +256,13 @@ async function refreshPractice(force = false) {
         const practice = await response.json();
         if (key !== practiceQuery()) return;
         practiceData = practice;
-        for (const p of [...data.puzzles, ...(practiceData.candidates || [])])
+        // Hold the current session across queue refreshes without retaining
+        // every bank candidate that has ever appeared in a long session.
+        if (puzzleMetadata.size > 240) {
+          const keep = new Set(trainingQueue);
+          for (const id of puzzleMetadata.keys()) if (!keep.has(id)) puzzleMetadata.delete(id);
+        }
+        for (const p of [...data.puzzles, ...(practiceData.candidates || []), ...(practiceData.missed || [])])
           puzzleMetadata.set(p.id, p);
         if (practiceData.candidates) {
           const metadata = new Map(
@@ -281,12 +295,17 @@ function renderPractice() {
   const p = practiceData;
   if (!p) return;
   if (typeof renderJourney === "function") renderJourney();
-  $("#daily-headline").textContent = p.due
-    ? `${Math.min(preferences.goal, p.due)} positions. One sharper instinct.`
-    : "Your scheduled practice is complete.";
-  $("#daily-subline").textContent = p.due
-    ? `${p.pool_size?.toLocaleString() || p.due} puzzles available · ${trainingReview ? "Review learned patterns" : "Fresh positions, chosen for you"}`
-    : "Explore another weakness, or return tomorrow for your next review.";
+  const misses = p.missed_count || 0;
+  $("#overview-missed").hidden = $("#training-missed").hidden = !misses;
+  $("#training-missed").textContent = "Retry misses · " + misses;
+  $("#missed-caption").textContent = misses > 5
+    ? `Start with 5 of your ${misses} missed positions.`
+    : `Solve ${misses === 1 ? "one position" : misses + " positions"} again without help.`;
+  $("#due-title").textContent = p.review_due
+    ? `${p.review_due} ready for review` : "Spaced review";
+  $("#due-caption").textContent = p.review_due
+    ? "Test what you remember from earlier sessions."
+    : p.total ? "All caught up. See your practice history." : "Solve a puzzle to schedule your first review.";
   const filter = $("#training-focus"),
     selected = filter.value;
   filter.replaceChildren(element("option", "", "All weaknesses"));
@@ -304,11 +323,15 @@ function renderPractice() {
       label = element("span", "", t.name);
     const progress = element("span", "theme-progress"),
       fill = element("i");
-    fill.style.width = (t.mastered / Math.max(1, t.total)) * 100 + "%";
+    const accuracy = t.attempts ? Math.round(100 * t.clean / t.attempts) : 0;
+    fill.style.width = accuracy + "%";
+    b.title = t.attempts
+      ? `${t.clean} of ${t.attempts} attempts solved unaided · ${t.mastered} in long-term review`
+      : "Start practising this pattern";
     progress.append(fill);
     b.append(
       label,
-      element("small", "", `${t.due} ready · ${t.mastered} strengthening`),
+      element("small", "", t.attempts ? `${accuracy}% unaided · ${t.attempts} ${t.attempts === 1 ? "attempt" : "attempts"}` : `${t.due.toLocaleString()} available`),
       progress,
     );
     b.onclick = () => {
@@ -356,6 +379,16 @@ function filteredIds() {
 }
 function updateSession() {
   const total = trainingQueue.length;
+  $("#training-daily").textContent = dailyInProgress() ? "Exit session" : "Daily session";
+  $("#training-test").textContent = puzzleTest ? "Exit test" : "Puzzle test";
+  $("#puzzles").toggleAttribute("data-test", Boolean(puzzleTest));
+  if (puzzleTest) {
+    const score = puzzleTest.results.filter(item => item.clean).length;
+    $("#session-heading").textContent = `${puzzleTest.retry ? "Retry" : "Puzzle test"} · ${Math.min(total,sessionCursor+1)} of ${total}`;
+    $("#session-caption").textContent = `${score} first try · ${puzzleTest.results.length - score} to revisit`;
+    $("#session-fill").style.width = `${100*puzzleTest.results.length/total}%`;
+    return;
+  }
   $("#session-heading").textContent = dailyMode
     ? `Daily session · ${Math.min(sessionCursor + 1, total)} of ${total}`
     : $("#training-focus").value === "all"
@@ -370,17 +403,120 @@ function updateSession() {
     ? `${(sessionCursor / Math.max(1, total)) * 100}%`
     : "0%";
 }
-async function beginDaily() {
-  if (boards.puzzle.busy || drillLoading) return;
+function useReviewQueue(review) {
+  trainingReview = review;
+  $("#training-review").textContent = review ? "Back to fresh puzzles" : "Review learned positions";
+}
+
+// The latest training action owns the next position. Requests can overlap
+// while the offline bank is warming up or while switching between pages.
+async function selectPracticeQueue() {
+  const request = ++practiceSelection;
+  // A drill may already be preparing in the background on Overview.
+  // Let that request finish, then honor only the latest training action.
+  if (drillLoading) {
+    await drillReady;
+    if (request !== practiceSelection) return false;
+  }
   await refreshPractice(true);
-  navigate("puzzles");
-  trainingQueue = practiceData?.queue?.length
-    ? [...practiceData.queue].slice(0, preferences.goal)
-    : filteredIds().slice(0, preferences.goal);
-  if (!trainingQueue.length) {
-    toast("Positions will appear when analysis finishes.");
+  if (request !== practiceSelection || boards.puzzle.busy || drillLoading) return false;
+  if (!practiceData || practiceFetchedKey !== practiceQuery()) {
+    toast("Couldn’t load practice. Try again.");
+    return false;
+  }
+  return true;
+}
+
+async function beginTest(retryIds = null, fromHistory = false) {
+  if (boards.puzzle.busy && !drillLoading) return;
+  stopSpeech();
+  $("#training-focus").value = "all";
+  useReviewQueue(false);
+  if (!await selectPracticeQueue()) return;
+  if (fromHistory) retryIds = (practiceData.missed || []).map(p => p.id);
+  const ids = retryIds || filteredIds().slice(0, 5);
+  if (!ids.length) {
+    toast(fromHistory ? "You’ve cleared your missed positions." : "No fresh puzzles available. Try spaced review.");
     return;
   }
+  dailyMode = false;
+  trainingQueue = ids;
+  sessionCursor = 0;
+  puzzleTest = { retry: Boolean(retryIds), results: [] };
+  $("#session-complete").hidden = true;
+  navigate("puzzles");
+  updateSession();
+  await startPosition(ids[0], 0, puzzleTest.retry);
+}
+$("#training-test").onclick = event => runButtonAction(event.currentTarget, () => puzzleTest ? beginFocus() : beginTest());
+$("#overview-test").onclick = event => runButtonAction(event.currentTarget, () => beginTest());
+$("#overview-missed").onclick = $("#training-missed").onclick = () => beginTest(null, true);
+$("#retry-set").onclick = () => beginTest(puzzleTest.results.filter(r => !r.clean).map(r => r.id));
+$("#overview-due").onclick = async () => {
+  if (boards.puzzle.busy && !drillLoading) return;
+  navigate("puzzles");
+  if (practiceData?.review_due) {
+    $("#training-focus").value = "all";
+    useReviewQueue(true);
+    await beginFocus();
+  } else if (practiceData?.total) {
+    $("#practice-week").scrollIntoView({ block: "center" });
+  }
+};
+
+function recordTestResult(clean, skipped = false) {
+  if (!puzzleTest || puzzleTest.results.length !== sessionCursor) return;
+  puzzleTest.results.push({
+    id: currentPuzzle.id, theme: currentPuzzle.theme, clean, skipped,
+  });
+  updateSession();
+}
+function finishSession() {
+  stopSpeech();
+  puzzleVersion++;
+  activeDrill = null;
+  $("#hint").disabled = $("#solution").disabled = $("#next-puzzle").disabled = true;
+  $("#session-fill").style.width = "100%";
+  $("#session-complete").hidden = false;
+  $("#session-title").textContent = puzzleTest ? "Puzzle test complete" : "Daily session complete";
+  $("#session-heading").textContent = $("#session-title").textContent;
+  $("#test-results").replaceChildren();
+  $("#retry-set").hidden = true;
+  if (puzzleTest) {
+    const rows = puzzleTest.results;
+    const score = rows.filter(r => r.clean).length;
+    const missed = rows.length - score;
+    $("#session-result").textContent = `${score} of ${rows.length} solved on the first try.` +
+      (missed ? " Retry the marked positions while the ideas are fresh." : " You spotted every pattern without a hint.");
+    $("#retry-set").hidden = !missed;
+    rows.forEach((r,i) => {
+      const row = element("div", r.clean ? "test-clean" : "test-missed");
+      row.append(element("span","",`${i+1}. ${r.theme}`),element("strong","",r.clean ? "✓ First try" : r.skipped ? "Skipped" : "Retry"));
+      $("#test-results").append(row);
+    });
+  } else {
+    $("#session-result").textContent =
+      `${sessionCompleted} of ${trainingQueue.length} completed · ${sessionClean} unaided · ${trainingQueue.length-sessionCompleted} skipped`;
+  }
+  $("#session-complete").scrollIntoView({block:"center"});
+}
+async function beginDaily(fromOverview = false) {
+  if (boards.puzzle.busy && !drillLoading) return;
+  if (fromOverview) {
+    $("#training-focus").value = "all";
+    useReviewQueue(false);
+  }
+  if (!await selectPracticeQueue()) return;
+  navigate("puzzles");
+  const remaining = preferences.goal - (practiceData.daily_unique || 0);
+  const size = fromOverview && remaining > 0 ? remaining : preferences.goal;
+  const ids = (practiceData.queue?.length ? practiceData.queue : filteredIds()).slice(0, size);
+  if (!ids.length) {
+    toast(trainingReview ? "No reviews due today." : "No fresh positions here. Try another focus.");
+    return;
+  }
+  trainingQueue = ids;
+  puzzleTest = null;
   dailyMode = true;
   sessionCursor = 0;
   sessionClean = 0;
@@ -390,45 +526,48 @@ async function beginDaily() {
   await startPosition(trainingQueue[0]);
 }
 async function beginFocus() {
-  if (boards.puzzle.busy || drillLoading) return;
+  if (boards.puzzle.busy && !drillLoading) return;
+  if (!await selectPracticeQueue()) return;
+  const ids = filteredIds();
+  if (!ids.length) {
+    toast(trainingReview ? "No learned positions are due yet." :
+      "No fresh puzzles in this focus. Try another weakness.");
+    return;
+  }
+  puzzleTest = null;
   dailyMode = false;
-  await refreshPractice(true);
   sessionCursor = 0;
-  trainingQueue = filteredIds();
+  trainingQueue = ids;
   $("#session-complete").hidden = true;
   updateSession();
-  if (trainingQueue.length) await startPosition(trainingQueue[0]);
-  else
-    toast(
-      trainingReview
-        ? "No learned positions are due yet."
-        : "No fresh puzzles in this focus. Try another weakness.",
-    );
+  await startPosition(ids[0]);
 }
 $("#training-review").onclick = () => {
-  trainingReview = !trainingReview;
-  $("#training-review").textContent = trainingReview
-    ? "Back to fresh puzzles"
-    : "Review learned positions";
+  if (boards.puzzle.busy && !drillLoading) return;
+  useReviewQueue(!trainingReview);
   beginFocus();
 };
-$("#start-daily").onclick = beginDaily;
-$("#training-daily").onclick = beginDaily;
+$("#start-daily").onclick = event => runButtonAction(event.currentTarget, () => dailyInProgress() ? navigate("puzzles") : beginDaily(true));
+$("#training-daily").onclick = event => runButtonAction(event.currentTarget, () => dailyInProgress() ? beginFocus() : beginDaily());
 $("#training-focus").onchange = beginFocus;
-$("#practice-again").onclick = beginFocus;
+$("#practice-again").onclick = () => {
+  useReviewQueue(false);
+  $("#training-focus").value = "all";
+  beginFocus();
+};
 function updateDrillTurn() {
   $("#puzzle-board-title").textContent = puzzleSolved
     ? "Idea explored"
     : "Your move";
+  const side = boards.puzzle.fen.split(" ")[1] === "w" ? "White" : "Black";
+  const count = dailyMode || puzzleTest ? ` · ${sessionCursor + 1}/${trainingQueue.length}` : "";
   $("#puzzle-turn").textContent = puzzleSolved
-    ? "Practice complete"
-    : (boards.puzzle.fen.split(" ")[1] === "w" ? "White" : "Black") +
-      " to move · You";
+    ? "Practice complete" + count : side + " to move" + (count || " · You");
 }
 function renderDrillSteps() {
   const root = $("#drill-steps");
   root.replaceChildren();
-  const count = activeDrill?.target_turns || 3;
+  const count = activeDrill?.complete ? activeDrill.turns : activeDrill?.target_turns || 3;
   for (let i = 0; i < count; i++) {
     const done = i < (activeDrill?.turns || 0);
     const span = element(
@@ -443,6 +582,19 @@ function renderDrillSteps() {
     if (i < count - 1) root.append(element("i", "step-connector"));
   }
 }
+function thinkingPrompt(drill, theme) {
+  if (drill.board.check) return "Can you answer the check and create a threat of your own?";
+  if (drill.objective === "Find checkmate") return "Which escape squares are still open to the king?";
+  if (drill.objective === "Keep the mating attack") return "Which defender is keeping the king safe?";
+  return {
+    "Forks & double attacks": "Which two targets could you attack with one move?",
+    "Pins": "What sits behind the defending piece?",
+    "Material & captures": "After the last recapture, which pieces have both sides lost?",
+    "King safety": "Which checks does your opponent have if you give them time?",
+    "Endgame technique": "Where would your king be most useful in a few moves?",
+    "Checkmate patterns": "Which piece would protect the one giving check?",
+  }[theme] || "What is the strongest reply to the move you have in mind?";
+}
 async function startPosition(id, replacements = 0, replay = false) {
   if (boards.puzzle.busy || drillLoading) return;
   const p = data?.puzzles.find((p) => p.id === id) || puzzleMetadata.get(id);
@@ -453,12 +605,20 @@ async function startPosition(id, replacements = 0, replay = false) {
   )
     stopSpeech();
   cancelPrediction();
-  puzzleLessonRecord = null;
+  puzzleLessonRecord = firstDecision = retryLesson = null;
+  $("#puzzle-listen").textContent = "♬ Listen";
+  $("#retry-reply").hidden = true;
   $("#reflection-card").hidden = true;
   $("#puzzle-assessment").replaceChildren();
   $("#reward-banner").hidden = true;
-  $("#next-puzzle").textContent = "Skip position →";
+  $("#next-puzzle").textContent = "Skip →";
+  $("#next-puzzle").className = "secondary";
+  $("#next-puzzle").disabled = true;
+  $("#puzzles").classList.add("preparing");
+  $("#puzzles").classList.remove("solved");
   const version = ++puzzleVersion;
+  let resolveDrill;
+  drillReady = new Promise(resolve => { resolveDrill = resolve; });
   drillLoading = true;
   boards.puzzle.busy = true;
   activeDrill = null;
@@ -473,12 +633,17 @@ async function startPosition(id, replacements = 0, replay = false) {
   $("#puzzle-evidence").replaceChildren();
   $("#hint").disabled = $("#solution").disabled = true;
   $("#hint").textContent = "Get a hint";
+  $("#solution").textContent = "Show move";
+  $("#puzzle-turn").textContent = "Preparing position…";
+  $("#puzzle-board-title").textContent = "Setting up";
   const g = data.games[p.game];
-  $("#puzzle-theme").textContent = p.theme;
+  $("#puzzle-source").textContent = puzzleTest ? $("#session-heading").textContent :
+    trainingReview ? "SPACED REVIEW" : g ? "FROM YOUR GAME" : "TACTICS";
+  $("#puzzle-theme").textContent = puzzleTest ? "Find the best move" : p.theme;
   $("#puzzle-detail").textContent = g
-    ? `${g.white} vs ${g.black} · move ${Math.floor(p.ply / 2) + 1} · ${g.date}`
-    : `Lichess public puzzle · ${p.rating.toLocaleString()} rating · fresh practice`;
-  $("#puzzle-counter").textContent = dailyMode
+    ? `${g.white} vs ${g.black} · move ${Math.floor(p.ply / 2) + 1} · ${displayGameDate(g.date)}`
+    : `Lichess public puzzle · ${p.rating.toLocaleString()} rating · ${trainingReview ? "review" : "practice"}`;
+  $("#puzzle-counter").textContent = (dailyMode || puzzleTest)
     ? `POSITION ${sessionCursor + 1} / ${trainingQueue.length}`
     : "PERSONAL POSITION";
   message("puzzle", "Preparing your continuation…");
@@ -498,17 +663,22 @@ async function startPosition(id, replacements = 0, replay = false) {
       badge: null,
       flip: drill.board.turn === "black",
     });
-    $("#drill-objective").textContent = drill.objective;
-    $("#puzzle-board-objective").textContent = drill.objective;
-    message("puzzle", "Find the best move. Then follow the idea through.");
+    const objective = puzzleTest ? "Find the best move" : drill.objective;
+    $("#drill-objective").textContent = objective;
+    $("#puzzle-board-objective").textContent = objective;
+    const prompt = puzzleTest
+      ? "Only first-try solves without a hint count towards your score."
+      : thinkingPrompt(drill, p.theme);
+    const instruction = puzzleTest
+      ? `Position ${sessionCursor + 1} of ${trainingQueue.length} · Find the best move.`
+      : drill.target_turns === 1 ? "Choose your move on the board." : "Find the first move, then follow the idea through.";
+    message("puzzle", prompt, "", instruction);
     $("#hint").disabled = $("#solution").disabled = false;
     $("#next-puzzle").className = "secondary";
-    puzzleSpeech =
-      drill.objective +
-      ". Take your time and look for checks, captures, and threats.";
     updateDrillTurn();
     renderDrillSteps();
     renderBoard("puzzle");
+    showWarmup();
   } catch (e) {
     if (e.status === 422 || e.status === 409) {
       if (e.status === 422) rejectedPuzzles.add(id);
@@ -516,8 +686,12 @@ async function startPosition(id, replacements = 0, replay = false) {
       message("puzzle", "Finding a clearer puzzle for you…");
     } else message("puzzle", e.message, "error");
   } finally {
+    resolveDrill();
     if (version === puzzleVersion) {
+      drillReady = null;
       drillLoading = false;
+      $("#next-puzzle").disabled = false;
+      $("#puzzles").classList.remove("preparing");
       boards.puzzle.busy = false;
       renderBoard("puzzle");
       if (!replace && typeof announcePuzzle === "function") announcePuzzle();
@@ -528,12 +702,15 @@ async function startPosition(id, replacements = 0, replay = false) {
     if (version !== puzzleVersion) return;
     const ids = filteredIds();
     const next =
-      (dailyMode ? ids.find((id) => !trainingQueue.includes(id)) : ids[0]) ||
-      ids[0];
+      (dailyMode || puzzleTest) ? ids.find((id) => !trainingQueue.includes(id)) : ids[0];
     if (next) {
-      if (dailyMode) trainingQueue[sessionCursor] = next;
+      if (dailyMode || puzzleTest) trainingQueue[sessionCursor] = next;
       await startPosition(next, replacements + 1);
+      return;
     }
+  }
+  if (replace && version === puzzleVersion) {
+    message("puzzle", "No clear replacement found. Skip this position or change the focus.");
   }
 }
 async function playDrill(move) {
@@ -551,7 +728,10 @@ async function playDrill(move) {
   });
   if (version !== puzzleVersion) return;
   activeDrill = { ...activeDrill, ...r };
+  retryLesson = null;
+  $("#retry-reply").hidden = true;
   puzzleLessonRecord = {
+    san: r.player_step.san,
     before: old.fen,
     after: r.player_step.fen,
     uci: move,
@@ -561,9 +741,12 @@ async function playDrill(move) {
     eval_after: r.assessment.after,
     evidence: r.feedback_evidence,
   };
-  if (r.complete) prefetchLesson(puzzleLessonRecord, () => version === puzzleVersion);
   assessment("puzzle-assessment", r.assessment);
   if (!r.accepted) {
+    if (!activeDrill.missed) {
+      activeDrill.missed = true;
+      refreshPractice(true);
+    }
     Object.assign(s, {
       fen: r.player_step.fen,
       lastMove: [move.slice(0, 2), move.slice(2, 4)],
@@ -575,7 +758,7 @@ async function playDrill(move) {
     playSound("wrong");
     message(
       "puzzle",
-      "Try again — compare the reply before committing.",
+      "Try again. " + (r.retry?.text || "Look for your opponent’s strongest reply."),
       "try-again",
     );
     await delay(550);
@@ -587,9 +770,28 @@ async function playDrill(move) {
         "try-again",
       );
     renderBoard("puzzle");
-    evidenceCards("puzzle-evidence", r.feedback_evidence, "puzzle");
-    puzzleSpeech = r.explanation;
+    // Do not reveal the engine alternative on a failed attempt. Let the
+    // player replay just their move and the refutation, then try again.
+    $("#puzzle-evidence").replaceChildren();
+    if (r.retry?.reply) {
+      retryLesson = { ...puzzleLessonRecord, evidence: [{
+        ...r.retry.reply, title: "Opponent’s reply", context: "retry",
+        introduction: "", spoken_text: r.retry.text, text: r.retry.text,
+      }] };
+      $("#retry-reply").hidden = false;
+    }
     return;
+  }
+  firstDecision ||= puzzleLessonRecord;
+  drillTranscript.push({ ...r.player_step, before: old.fen });
+  if (r.complete) {
+    if (drillTranscript.length > 1) {
+      // The user may have found an equally strong alternative. Replay their
+      // exact line, including the replies they saw, instead of a different PV.
+      puzzleLessonRecord.practiceLine = { firstDecision, moves: drillTranscript.slice() };
+      $("#puzzle-listen").textContent = "↻ Replay tactic";
+    }
+    prefetchLesson(puzzleLessonRecord, () => version === puzzleVersion);
   }
   puzzleWrongStreak = 0;
   Object.assign(s, {
@@ -602,8 +804,8 @@ async function playDrill(move) {
   });
   renderBoard("puzzle");
   playSound("move");
-  drillTranscript.push(move);
   if (r.reply_step) {
+    drillTranscript.push({ ...r.reply_step, before: r.player_step.fen });
     await predictReply(r);
     if (version !== puzzleVersion) return;
     $("#puzzle-turn").textContent = "Your opponent’s reply…";
@@ -622,12 +824,17 @@ async function playDrill(move) {
   currentPuzzle.best = r.best;
   hintStep = 0;
   $("#hint").textContent = "Get a hint";
+  $("#solution").textContent = "Show move";
   renderDrillSteps();
   renderBoard("puzzle");
   updateDrillTurn();
-  puzzleSpeech = r.explanation;
   if (r.complete) {
     puzzleSolved = true;
+    $("#puzzles").classList.add("solved");
+    if (puzzleTest) {
+      $("#puzzle-theme").textContent = currentPuzzle.theme;
+      recordTestResult(r.clean);
+    }
     sessionCompleted++;
     if (r.clean) sessionClean++;
     message(
@@ -639,7 +846,7 @@ async function playDrill(move) {
     );
     $("#hint").disabled = $("#solution").disabled = true;
     $("#next-puzzle").className = "primary";
-    $("#next-puzzle").textContent = "Continue →";
+    $("#next-puzzle").textContent = (puzzleTest || dailyMode) && sessionCursor+1 === trainingQueue.length ? "Results →" : "Continue →";
     celebratePosition(r);
     evidenceCards("puzzle-evidence", r.feedback_evidence, "puzzle");
     $("#training-receipt").hidden = false;
@@ -650,6 +857,7 @@ async function playDrill(move) {
     updateDrillTurn();
     updateSession();
     await refreshPractice(true);
+    if (version !== puzzleVersion) return;
     showReflection(r.reflection);
     if (voiceEnabled)
       setTimeout(async () => {
@@ -665,11 +873,13 @@ async function playDrill(move) {
     $("#puzzle-evidence").replaceChildren();
     message(
       "puzzle",
-      `Well played. Your opponent has replied — find your next move (${r.turns}/${activeDrill.target_turns || 3}).`,
+      puzzleTest ? "Your move. Follow the idea through." :
+        `Your opponent has replied. Find your next move (${r.turns}/${activeDrill.target_turns || 3}).`,
       "success",
     );
-    $("#drill-objective").textContent = r.objective;
-    $("#puzzle-board-objective").textContent = r.objective;
+    const objective = puzzleTest ? "Find the next move" : r.objective;
+    $("#drill-objective").textContent = objective;
+    $("#puzzle-board-objective").textContent = objective;
     $("#hint").disabled = $("#solution").disabled = false;
   }
 }
@@ -687,6 +897,7 @@ async function drillHelp(reveal) {
     currentPuzzle.best = r.best;
     hintStep++;
     boards.puzzle.hint = r.best.slice(0, 2);
+    boards.puzzle.clueSquares = [];
     if (reveal || hintStep > 1) {
       boards.puzzle.arrow = r.best;
       message(
@@ -696,21 +907,23 @@ async function drillHelp(reveal) {
           : "Follow the arrow. Then consider what your opponent can do.",
       );
       evidenceCards("puzzle-evidence", r.evidence, "puzzle");
-      $("#hint").disabled = true;
+      $("#hint").disabled = $("#solution").disabled = true;
+      $("#hint").textContent = "Hint used";
+      $("#solution").textContent = "Move shown";
     } else {
-      message("puzzle", "Start with the highlighted piece.");
-      if (voiceEnabled)
-        speakText(
-          "Start with the highlighted piece. What checks, captures, or threats can it create?",
-        );
+      activeDrill.clue = r.clue?.text || "What can the highlighted piece do?";
+      boards.puzzle.clueSquares = r.clue?.squares || [];
+      message("puzzle", activeDrill.clue);
+      if (voiceEnabled) speakText(activeDrill.clue);
       $("#hint").textContent = "Show move";
+      $("#solution").textContent = "Repeat hint";
     }
     renderBoard("puzzle");
     if (voiceEnabled && (reveal || hintStep > 1))
       speakText(
         "Follow the arrow. Before you play it, consider your opponent’s strongest reply.",
       );
-    if (reveal) await refreshPractice(true);
+    if (reveal || hintStep === 1) await refreshPractice(true);
   } catch (e) {
     toast(e.message);
   } finally {
@@ -718,7 +931,11 @@ async function drillHelp(reveal) {
     renderBoard("puzzle");
   }
 }
-$("#puzzle-listen").onclick = () => speakText(puzzleSpeech);
+$("#retry-reply").onclick = () => {
+  if (!retryLesson || boards.puzzle.busy) return;
+  $("#puzzle-board").scrollIntoView({ block: "nearest" });
+  startVisualLesson("puzzle", retryLesson, voiceEnabled);
+};
 async function nextTrainingPosition() {
   // Prediction waits for a choice, not an engine request. Skip can safely end
   // that wait; invalidate its continuation before loading a different puzzle.
@@ -728,26 +945,20 @@ async function nextTrainingPosition() {
     activeDrill = null;
     boards.puzzle.busy = false;
   }
-  if (boards.puzzle.busy || drillLoading || !data?.puzzles.length) return;
+  if (boards.puzzle.busy || drillLoading || !data) return;
   stopSpeech();
   puzzlePreview = null;
-  if (dailyMode) {
+  if (dailyMode || puzzleTest) {
+    if (sessionCursor >= trainingQueue.length) return;
+    if (!puzzleSolved) recordTestResult(false, true);
     sessionCursor++;
     updateSession();
     if (sessionCursor >= trainingQueue.length) {
-      $("#session-fill").style.width = "100%";
-      $("#session-complete").hidden = false;
-      $("#session-heading").textContent = "Daily session complete";
-      $("#session-result").textContent =
-        `${sessionCompleted} positions completed, ${sessionClean} unaided. Your next reviews are scheduled. Fresh examples will help the idea stick.`;
-      $("#session-complete").scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
+      finishSession();
       return;
     }
   } else {
-    await refreshPractice(true);
+    if (!await selectPracticeQueue()) return;
     trainingQueue = filteredIds();
     sessionCursor = 0;
     if (!trainingQueue.length) {
@@ -757,7 +968,7 @@ async function nextTrainingPosition() {
       return;
     }
   }
-  await startPosition(trainingQueue[sessionCursor]);
+  await startPosition(trainingQueue[sessionCursor], 0, Boolean(puzzleTest?.retry));
 }
 let storyReview = null,
   storyMoves = null;
@@ -805,7 +1016,10 @@ $("#practice-moment").onclick = async () => {
   if (!m) return;
   const p = data.puzzles.find((p) => p.game === gameIndex && p.ply === m.ply);
   if (p) {
+    puzzleTest = null;
     dailyMode = false;
+    useReviewQueue(false);
+    $("#session-complete").hidden = true;
     trainingQueue = [p.id];
     sessionCursor = 0;
     updateSession();
@@ -864,15 +1078,15 @@ function renderRating() {
   updateRatingControl();
 }
 function persistBoard() {
-  if (!playedMoves.length) {
-    localStorage.removeItem("chess-active-game");
-    return;
-  }
-  if (gameFinished || coachPreview) return;
+  // Pagehide can also run while a saved game is still loading. Clear the
+  // session explicitly on reset, final takeback or completion only.
+  if (!playedMoves.length || gameFinished) return;
+  const live = visualLesson?.name === "play" ? visualLesson.saved : coachPreview || boards.play;
   localStorage.setItem(
     "chess-active-game",
     JSON.stringify({
-      fen: boards.play.fen,
+      fen: live.fen,
+      playerSide: boards.play.playerSide || "white",
       moves: playedMoves,
       session: sessionId,
       rating: gameOpponentRating,
@@ -890,9 +1104,15 @@ async function restoreGame() {
     );
     if (!saved || !Array.isArray(saved.moves) || saved.moves.length > 600)
       return;
-    await setBoard("play", saved.fen);
+    const position = await api("board", { fen: saved.fen, moves: saved.moves });
+    const side = saved.playerSide === "black" ? "black" : "white";
     playedMoves = saved.moves;
+    boards.play.playerSide = side;
+    boards.play.flip = side === "black";
     sessionId = saved.session;
+    applyBoard("play", position);
+    const last = playedMoves.at(-1);
+    if (last) boards.play.lastMove = [last.slice(0, 2), last.slice(2, 4)];
     restoreThinkingTime(saved.turnTimeMs);
     gameOpponentRating = saved.rating;
     practiceStartedAt = saved.startedAt || new Date().toISOString();
@@ -901,9 +1121,14 @@ async function restoreGame() {
     $("#take-back").disabled = !undoFen;
     updateRatingControl();
     updateOpening();
-    if (boards.play.turn === "black") await botTurn();
+    $("#play-turn").textContent = playerTurnLabel();
+    message("play", "Game resumed. You’re playing " + (side === "black" ? "Black." : "White."));
+    persistBoard();
+    if (boards.play.turn !== side) botTurn();
+    else renderBoard("play");
   } catch (e) {
-    localStorage.removeItem("chess-active-game");
+    if (e.status === 400 || e instanceof SyntaxError) localStorage.removeItem("chess-active-game");
+    toast("Couldn’t resume your game. " + e.message);
   }
 }
 $("#resign-game").onclick = () => {
@@ -919,7 +1144,7 @@ $("#resign-game").onclick = () => {
     Object.assign(boards.play, coachPreview);
     coachPreview = null;
   }
-  boards.play.outcome = "Black wins by resignation";
+  boards.play.outcome = (boards.play.playerSide === "black" ? "White" : "Black") + " wins by resignation";
   finish(boards.play);
 };
 updateRatingControl();

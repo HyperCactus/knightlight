@@ -129,11 +129,13 @@ const move = (d, u, key = crypto.randomUUID()) =>
     );
     d = await post("drills", { id: "lichess-black-mates" });
     const requestId = crypto.randomUUID();
-    r = await move(
-      d,
-      ["g3g1", "g3g2", "g3h3", "g3h4"].find((u) => u !== d.best),
-      requestId,
-    );
+    const mate = ["g3g1", "g3g2", "g3h3", "g3h4"].find((u) => u !== d.best);
+    const concurrent = await Promise.all([
+      move(d, mate, requestId),
+      move(d, mate, requestId),
+    ]);
+    r = concurrent[0];
+    assert.deepEqual(concurrent[1], r);
     assert(r.accepted && r.complete && r.clean);
     const same = await move(d, "g3g2", requestId);
     assert.deepEqual(same, r);
@@ -145,8 +147,10 @@ const move = (d, u, key = crypto.randomUUID()) =>
       { uci: "g3g2", revision: 0, request_id: crypto.randomUUID() },
       409,
     );
+    await post(`drills/${d.session}/help`, { kind: "hint" }, 409);
+    await post(`drills/${d.session}/reflection`, { answer: "Invalid" }, 400);
     const recall = await post(`drills/${d.session}/reflection`, {
-      answer: "Only the material count before the move",
+      answer: r.reflection.options.find(answer => answer.includes("countercheck")),
     });
     assert.equal(recall.correct, false);
     summary = await get("practice");
@@ -267,12 +271,13 @@ const move = (d, u, key = crypto.randomUUID()) =>
       "PASS Elo result sample, weighted history score, deduplication and persistence across restart",
     );
     browser = await chromium.launch({
-      args: ["--mute-audio"],
+      args: ["--mute-audio", "--enable-automation"],
       headless: true,
       ...(process.env.CHESS_TEST_BROWSER
         ? { executablePath: process.env.CHESS_TEST_BROWSER }
         : {}),
     });
+    assert((await (await browser.newBrowserCDPSession()).send("Browser.getBrowserCommandLine")).arguments.includes("--mute-audio"));
     const page = await browser.newPage({
         viewport: { width: 1440, height: 1050 },
       }),

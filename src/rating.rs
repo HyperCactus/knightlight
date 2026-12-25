@@ -42,6 +42,7 @@ pub fn game_day(game: &crate::Game) -> Option<i64> {
     )
 }
 pub fn result(game: &crate::Game, player: &str) -> Option<f64> {
+    let player = game.player(player);
     if !game.white.eq_ignore_ascii_case(player) && !game.black.eq_ignore_ascii_case(player) {
         return None;
     }
@@ -67,7 +68,7 @@ pub fn weighted(games: &[crate::Game], player: &str) -> Weighted {
             continue;
         };
         let Some(day) = game_day(g) else { continue };
-        let (own, opponent) = if g.white.eq_ignore_ascii_case(player) {
+        let (own, opponent) = if g.white.eq_ignore_ascii_case(g.player(player)) {
             (g.white_elo, g.black_elo.or(g.opponent_rating))
         } else {
             (g.black_elo, g.white_elo)

@@ -33,18 +33,29 @@ server.stderr.on("data", (b) => (logs += b));
 server.stdout.on("data", (b) => (logs += b));
 (async () => {
   try {
-    let ready = false;
-    for (let i = 0; i < 300; i++) {
+    // A cold library can take longer than the old 30-second total deadline.
+    // Time out a stalled analyser, while allowing active imports to finish.
+    let ready = false, progress = -1, lastChange = Date.now(), total = 0;
+    const started = Date.now();
+    while (Date.now() - lastChange < 35000 && Date.now() - started < 240000) {
+      if (server.exitCode !== null) break;
       try {
         const r = await fetch(url + "/api/data");
-        if ((await r.json()).ready) {
+        const snapshot = await r.json();
+        if (progress !== snapshot.progress) {
+          progress = snapshot.progress;
+          total = snapshot.total;
+          lastChange = Date.now();
+        }
+        if (snapshot.ready) {
           ready = true;
           break;
         }
       } catch {}
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 500));
     }
-    if (!ready) throw Error(logs);
+    if (!ready) throw Error(`Analysis stopped at ${progress}/${total}. ${logs}`);
+    console.log(`Library ready: ${progress}/${total} in ${Date.now() - started}ms`);
     const test = spawn(
       process.execPath,
       [path.join(__dirname, "browser.cjs")],

@@ -155,6 +155,11 @@ async fn plans(app: &Shared, id: usize) -> Result<Vec<Challenge>, ApiError> {
                 "The game review is still being analyzed",
             )
         })?;
+    // An unassigned PGN has no decision to revisit. Do not queue or cache
+    // empty plans that could arrive after a sync identifies the player's side.
+    if !review.moves.iter().any(|m| m.player) {
+        return Ok(Vec::new());
+    }
     let moves: Vec<_> = review.moves.iter().map(|m| m.uci.clone()).collect();
     {
         let data = app.data.lock().unwrap();

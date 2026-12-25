@@ -2495,12 +2495,12 @@ p,
   min-width: 60px;
 }
 .prediction-toggle {
-  display: flex !important;
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: 7px;
   max-width: 140px;
-  font-size: 10px !important;
+  font-size: 13px;
   line-height: 1.5;
 }
 .prediction-toggle input {

@@ -6,6 +6,8 @@ Start with the [desktop build instructions](DESKTOP.md#build-from-source) to pre
 
 ## Verification
 
+The [learning and interaction audit](diagnostics/study-review.md) covers the baseline, regression cases, timing measurements and steps to replay identical games after a coaching change.
+
 ```bash
 npm ci
 npx playwright install chromium
@@ -18,9 +20,20 @@ npm run test:opponent-startup # cached cold-start replies, live handoff and resu
 npm run test:browser  # disposable server, library/cache copy, private test progress
 npm run test:studio   # isolated reviews, bot, speech, audio, and mobile checks
 npm run test:learning # isolated continuation, schedules, Elo, diagrams, and recovery checks
+npm run test:play-side # both sides, opening recovery, active saves, scoring, PGN and mobile controls
+npm run test:insights # personal recommendations, challenge hints, phase filters, Opera Game and mobile controls
+npm run test:coach-audit # six disposable games and independent validation of coach lines
+npm run test:study-modes # puzzle tests, first-move recall, Second chance, delayed loading and small screens
 npm run test:history  # date weighting, PGN interchange, autosaving, restart and mobile checks
+npm run test:chesscom # isolated archive fixtures, sync controls, duplicate imports, retries and restart
+npm run test:flow # game search, review jumps, pending analysis, resume shortcuts and responsive controls
 npm run test:experience # voices, auto narration, settings, XP, mobile and interruption checks
 npm run test:review-pacing # backend move-complexity pacing, recaptures, bounds and old-cache refresh
+npm run test:explore # free analysis, adaptive replies, defence diagrams, promotions, draws and cancellation
+npm run test:openings # both sides, first difference in a game, recall, annotated replay, restart and mobile layout
+npm run test:opening-audit # compare every lesson from the Rust API with python-chess and local Stockfish
+npm run test:endgames # move map, defence, promotion, cancellation, real review positions and small screens
+KNIGHTLIGHT_AUDIT_ENDGAMES=1 cargo test --release --lib forward_legal_moves_confirm_retrograde_distances
 npm run test:review # playback clock, move animations, seeks, resignation and late-reply regression checks
 npm run test:game-flow # interruption recovery, board stability, result summaries and mobile return controls
 npm run test:coach-controls # fixed transcript space and first-click actions during speech, desktop/mobile

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use shakmaty::{uci::UciMove, Chess, Position};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap},
     io::Cursor,
     ops::ControlFlow,
 };
@@ -329,44 +329,85 @@ fn import_blocking(app: &Shared, pgn: &str) -> Result<Value, ApiError> {
             .first()
             .map_or("No playable games found", String::as_str)));
     }
+    merge(app, parsed, None)
+}
+
+// Both paths hold history_write only through the local transaction. Online
+// downloads and PGN validation finish before a sync requests that lock.
+pub(crate) fn merge(app: &Shared, parsed: Parsed, online: Option<&str>) -> Result<Value, ApiError> {
     let (mut next, mut player) = {
         let d = app.data.lock().unwrap();
         (d.games.clone(), d.player.clone())
     };
-    let mut known: HashSet<_> = next.iter().map(duplicate_key).collect();
+    if player.is_empty() && next.is_empty() {
+        if let Some(name) = online {
+            player = name.to_string();
+        }
+    }
+    let mut known: HashMap<_, _> = next
+        .iter()
+        .enumerate()
+        .map(|(i, game)| (duplicate_key(game), i))
+        .collect();
+    let account = online.map(|name| crate::chesscom::Account {
+        owner: player.clone(),
+        username: name.to_string(),
+    });
     let mut added = vec![];
+    let mut linked = vec![];
     let mut duplicates = 0;
     for mut game in parsed.games {
-        if !known.insert(duplicate_key(&game)) {
+        let key = duplicate_key(&game);
+        if let Some(&index) = known.get(&key) {
             duplicates += 1;
+            // A PGN may predate the connection. Preserve its index, tags and
+            // provenance, and never switch sides on an already owned game.
+            let existing = &mut next[index];
+            if account.is_some()
+                && existing.chesscom.is_none()
+                && existing.session_id.is_empty()
+                && !existing.white.eq_ignore_ascii_case(&player)
+                && !existing.black.eq_ignore_ascii_case(&player)
+            {
+                existing.chesscom = account.clone();
+                linked.push(index);
+            }
             continue;
         }
-        game.source = "upload".into();
+        if account.is_some() {
+            game.chesscom = account.clone();
+            game.source = "chesscom".into();
+        } else {
+            game.source = "upload".into();
+        }
         let index = next.len();
+        known.insert(key, index);
         next.push(game.clone());
         added.push((index, game));
     }
-    if !added.is_empty() {
+    if added.is_empty() && linked.is_empty() && online.is_some() {
+        return Ok(
+            json!({"imported":0,"duplicates":duplicates,"rejected":parsed.rejected,"indices":[],"linked":[]}),
+        );
+    }
+    if !added.is_empty() || !linked.is_empty() {
         crate::history::save_order(&next).map_err(unavailable)?;
         let stored: Vec<_> = next
             .iter()
-            .filter(|g| g.source == "upload")
+            .filter(|g| g.chesscom.is_some() || matches!(g.source.as_str(), "upload" | "chesscom"))
             .cloned()
             .collect();
         crate::history::write_json(std::path::Path::new("data/imports.json"), &stored)
             .map_err(unavailable)?;
     }
-    if player.is_empty() {
-        let mut counts = std::collections::HashMap::new();
-        for g in &next {
-            *counts.entry(g.white.clone()).or_insert(0usize) += 1;
-            *counts.entry(g.black.clone()).or_insert(0usize) += 1;
-        }
-        player = counts
-            .into_iter()
-            .max_by_key(|(_, n)| *n)
-            .map(|(p, _)| p)
-            .unwrap_or_default();
+    if player.is_empty() && online.is_none() {
+        player = crate::infer_player(&next);
+    }
+    let indices: Vec<_> = added.iter().map(|(i, _)| *i).collect();
+    for &i in &linked {
+        app.reviews.lock().unwrap().remove(&i);
+        app.perspectives.lock().unwrap().remove(&i);
+        added.push((i, next[i].clone()));
     }
     let weighted = rating::weighted(&next, &player);
     {
@@ -384,10 +425,9 @@ fn import_blocking(app: &Shared, pgn: &str) -> Result<Value, ApiError> {
         l.practice_rating = weighted.rating;
         l.save().map_err(unavailable)?;
     }
-    let indices: Vec<_> = added.iter().map(|(i, _)| *i).collect();
     crate::queue_reviews(app, added);
     Ok(
-        json!({"imported":indices.len(),"duplicates":duplicates,"rejected":parsed.rejected,"indices":indices}),
+        json!({"imported":indices.len(),"duplicates":duplicates,"rejected":parsed.rejected,"indices":indices,"linked":linked}),
     )
 }
 

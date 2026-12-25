@@ -14,8 +14,15 @@
     <link rel="alternate icon" href="/favicon.ico?v=1" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1" sizes="180x180" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/style.css?v=32" />
+    <link rel="stylesheet" href="/style.css?v=33" />
     <link rel="stylesheet" href="/experience.css?v=33" />
+    <link rel="stylesheet" href="/workspace.css?v=5" />
+    <link rel="stylesheet" href="/openings.css?v=2" />
+    <link rel="stylesheet" href="/endgames.css?v=1" />
+    <link rel="stylesheet" href="/explore.css?v=1" />
+    <link rel="stylesheet" href="/insights.css?v=1" />
+    <link rel="stylesheet" href="/chesscom.css?v=1" />
+    <link rel="stylesheet" href="/flow.css?v=1" />
   </head>
   <body>
     <div class="app">
@@ -25,27 +32,27 @@
             ><img src="/icons/knightlight.svg" alt="" width="38" height="38" /></span
           ><span
             >knight<span class="brand-light">light</span
-            ><small>THE PERSONAL TRAINING ROOM</small></span
+            ><small>CHESS STUDIO</small></span
           ></a
         >
-        <div class="side-label">YOUR WORKSPACE</div>
+        <div class="side-label">WORKSPACE</div>
         <nav aria-label="Main navigation">
-          <button class="nav active" data-page="overview">
-            <span>◫</span> Overview</button
+          <button class="nav active" aria-current="page" data-page="overview">
+            <span><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span> Overview</button
           ><button class="nav" data-page="puzzles">
-            <span>◇</span> Training</button
+            <span><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="13" r="9"/><circle cx="11" cy="13" r="5"/><path d="m11 13 7-7m0 0V3l3-2v3h2l-2 2z"/></svg></span> Training</button
           ><button class="nav" data-page="play">
-            <span>♘</span> Play & coach</button
+            <span><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21h16m-14-3c0-5 7-4 7-10l-4 4-5-1 3-6 4-1 1-2c6 2 8 8 6 16H6Z"/><path d="M9.5 7h.2"/></svg></span> Play & coach</button
           ><button class="nav" data-page="games">
-            <span>▤</span> Game review
+            <span><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18H4zM8 7h8M8 11h4M8 15h2m4 0 2 2 4-5"/></svg></span> Game review
           </button>
           <button class="nav" data-page="settings">
-            <span>⚙</span> Settings
+            <span><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4l.6 2.6 2 .9 2.3-1.3 2.1 3.6-2 1.8v4.8l2 1.8-2.1 3.6-2.3-1.3-2 .9L14 22h-4l-.6-2.6-2-.9-2.3 1.3L3 16.2l2-1.8V9.6L3 7.8l2.1-3.6 2.3 1.3 2-.9z"/><circle cx="12" cy="12" r="3.4"/></svg></span> Settings
           </button>
         </nav>
         <div class="sidebar-progress">
           <div class="progress-emblem" aria-hidden="true">♞</div>
-          <span class="eyebrow">YOUR LEARNING JOURNEY</span
+          <span class="eyebrow">YOUR PROGRESS</span
           ><strong id="side-level">Level 1 · Getting started</strong>
           <div class="xp-track"><i id="side-xp-fill"></i></div>
           <small id="side-xp">0 / 150 XP to the next level</small
@@ -62,7 +69,7 @@
       <main>
         <header>
           <div>
-            <span class="eyebrow">YOUR PERSONAL CHESS WORKSPACE</span>
+            <span class="eyebrow" id="welcome-date"></span>
             <h1 id="title">Your next good move.</h1>
           </div>
           <div class="header-actions">
@@ -72,7 +79,7 @@
               aria-label="Mute coach voice"
               aria-pressed="true"
             >
-              <span aria-hidden="true">◖♪</span
+              <span aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/></svg></span
               ><span id="voice-toggle-label">Coach on</span>
             </button>
             <button
@@ -81,7 +88,7 @@
               aria-label="Mute sound effects"
               aria-pressed="true"
             >
-              <span aria-hidden="true">♫</span
+              <span aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4 6 9H3v6h3l5 5zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg></span
               ><span id="sound-toggle-label">Sounds on</span>
             </button>
             <button
@@ -89,60 +96,115 @@
               class="header-control"
               aria-label="Open settings"
             >
-              <span aria-hidden="true">⚙</span><span>Settings</span>
+              <span aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4l.6 2.6 2 .9 2.3-1.3 2.1 3.6-2 1.8v4.8l2 1.8-2.1 3.6-2.3-1.3-2 .9L14 22h-4l-.6-2.6-2-.9-2.3 1.3L3 16.2l2-1.8V9.6L3 7.8l2.1-3.6 2.3 1.3 2-.9z"/><circle cx="12" cy="12" r="3.4"/></svg></span><span>Settings</span>
             </button>
             <div class="profile">
               <span class="avatar">♙</span>
               <div>
                 <strong id="username">Loading…</strong
-                ><small>PERSONAL WORKSPACE</small>
+                ><small>LOCAL PROFILE</small>
               </div>
             </div>
           </div>
         </header>
         <section id="overview" class="page active">
-          <div class="hero">
-            <div class="hero-copy">
-              <span class="kicker">YOUR NEXT CHAPTER</span>
-              <h2>Good habits.<br /><em>Better chess.</em></h2>
-              <p>
-                Your coach turns moments from your games into a clear path
-                forward. One idea at a time.
-              </p>
-              <div class="hero-actions">
-                <button class="primary" id="hero-puzzles">
-                  Continue learning <span>→</span></button
-                ><button class="secondary" id="hero-play">
-                  Play a practice game
-                </button>
+          <div class="today-grid">
+            <article class="decision-card" aria-labelledby="decision-heading">
+              <button id="decision-board" class="preview-board" aria-label="Open the training board"></button>
+              <div class="decision-copy">
+                <div aria-live="polite" aria-atomic="true">
+                  <span class="eyebrow" id="decision-label">WARM UP</span>
+                  <h2 id="decision-heading">Your move.</h2>
+                  <p id="decision-source"></p>
+                  <p id="decision-cue">Try a puzzle and play out the reply.</p>
+                </div>
+                <div class="decision-actions">
+                  <button class="primary" id="decision-start" hidden>Try this position →</button>
+                  <button class="primary" id="hero-puzzles">Open training →</button>
+                  <div class="decision-browse" id="decision-browse" hidden>
+                    <button class="secondary" id="decision-prev" aria-label="Previous position">‹</button>
+                    <span id="decision-count"></span>
+                    <button class="secondary" id="decision-next" aria-label="Next position">›</button>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div class="journey-card">
-              <span class="eyebrow">TODAY’S SMALL WIN</span>
-              <div class="goal-ring" id="goal-ring">
-                <strong id="goal-count">0 / 5</strong><span>positions</span>
+            </article>
+            <article class="today-card">
+              <div class="today-heading">
+                <span class="eyebrow">DAILY PRACTICE</span>
+                <span id="journey-streak">0 day streak</span>
               </div>
-              <h3 id="goal-title">Make room for a discovery.</h3>
-              <p id="goal-copy">
-                Try a short session. Hints count as learning, too.
-              </p>
-              <div class="journey-stats">
-                <span id="journey-xp">0 XP today</span
-                ><span id="journey-streak">0 day streak</span>
+              <div class="today-progress">
+                <div class="goal-ring" id="goal-ring">
+                  <strong id="goal-count">0 / 5</strong><span>positions</span>
+                </div>
+                <div>
+                  <h3 id="goal-title">Ready to begin?</h3>
+                  <p id="goal-copy">Every new position counts.</p>
+                  <span id="journey-xp">0 XP today</span>
+                </div>
               </div>
-            </div>
+              <div class="today-actions">
+                <button class="primary" id="start-daily">Start my session →</button>
+                <button class="secondary" id="hero-play">Play a game</button>
+              </div>
+            </article>
           </div>
-          <div class="mission-strip">
-            <div class="mission-orbit" aria-hidden="true">◎</div>
-            <div>
-              <span class="eyebrow">YOUR DAILY PRACTICE</span>
-              <h3 id="daily-headline">A little focus goes a long way.</h3>
-              <p id="daily-subline">
-                Short sessions. Familiar mistakes. Lasting patterns.
-              </p>
+          <div class="quick-review">
+            <button id="home-review">
+              <span class="review-emblem" aria-hidden="true"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M4 10a9 9 0 1 1 1 8m7-11v6l4 2"/></svg></span>
+              <span class="review-line"><strong id="home-review-label">Review a game</strong><small id="home-review-detail">Connect Chess.com or import a PGN</small></span>
+              <span class="quick-arrow" aria-hidden="true">→</span>
+            </button>
+            <button class="secondary" id="home-find" hidden>Find game</button>
+          </div>
+          <section class="game-insights" id="game-insights" aria-labelledby="insight-title">
+            <div class="insight-heading">
+              <div>
+                <h3 id="insight-title">Accuracy by phase</h3>
+                <p id="insight-sample" role="status">Looking for completed reviews…</p>
+              </div>
+              <div class="insight-filters">
+                <select id="insight-side" aria-label="Your side">
+                  <option value="all">Both sides</option>
+                  <option value="white">As White</option>
+                  <option value="black">As Black</option>
+                </select>
+                <select id="insight-limit" aria-label="Recent games to compare">
+                  <option value="5">Last 5 games</option>
+                  <option value="10" selected>Last 10 games</option>
+                  <option value="25">Last 25 games</option>
+                </select>
+              </div>
             </div>
-            <button class="primary" id="start-daily">
-              Start my session <span>→</span>
+            <div id="phase-cards"></div>
+            <p id="insight-note"></p>
+          </section>
+          <div class="study-paths" aria-label="Practice options">
+            <button id="overview-test" class="study-path">
+              <span class="study-mark" aria-hidden="true">5</span>
+              <span><strong>Puzzle test</strong><small>Five positions. No clues about the theme.</small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button id="overview-openings" class="study-path">
+              <span class="study-mark" aria-hidden="true">♞</span>
+              <span><strong>Opening practice</strong><small>Learn a plan, then play it from memory.</small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button id="overview-endgames" class="study-path">
+              <span class="study-mark" aria-hidden="true">♜</span>
+              <span><strong>Endgames</strong><small>Finish a win or find the only draw.</small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button id="overview-missed" class="study-path" hidden>
+              <span class="study-mark" aria-hidden="true">↶</span>
+              <span><strong>Retry misses</strong><small id="missed-caption"></small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button id="overview-due" class="study-path">
+              <span class="study-mark" aria-hidden="true">↺</span>
+              <span><strong id="due-title">Spaced review</strong><small id="due-caption">Revisit patterns from earlier sessions.</small></span>
+              <span aria-hidden="true">↗</span>
             </button>
           </div>
           <div class="achievements-panel">
@@ -268,8 +330,7 @@
           </div>
           <div class="training-hub">
             <div>
-              <span class="eyebrow">FOCUSED PRACTICE</span
-              ><strong id="session-heading">Your personal training room</strong
+              <strong id="session-heading">Personal practice</strong
               ><small id="session-caption"
                 >Choose a focus or start your daily session.</small
               >
@@ -285,14 +346,17 @@
             ><button class="secondary" id="training-daily">
               Daily session
             </button>
+            <button class="secondary" id="training-test" title="Try five positions with the themes hidden">Puzzle test</button>
             <div class="session-meter" aria-label="Session progress">
               <span id="session-fill"></span>
             </div>
           </div>
           <div id="session-complete" class="session-complete" hidden>
             <span class="eyebrow">SESSION COMPLETE</span>
-            <h3>Good work. Let it settle.</h3>
+            <h3 id="session-title">Session complete</h3>
+            <div id="test-results"></div>
             <p id="session-result"></p>
+            <button id="retry-set" class="primary" hidden>Retry missed positions</button>
             <button class="secondary" id="practice-again">
               Explore more positions →
             </button>
@@ -307,6 +371,8 @@
                     >Find the idea before you play.</small
                   >
                 </div>
+                <button class="secondary" id="training-openings">Openings</button>
+                <button class="secondary" id="training-endgames">Endgames</button>
               </div>
               <div
                 id="puzzle-board"
@@ -349,10 +415,8 @@
                 <span class="coach-live">LOCAL</span>
               </div>
               <div class="panel-heading">
-                <span class="eyebrow">YOUR NEXT DISCOVERY</span
-                ><button class="text-button" id="puzzle-listen">
-                  ♬ Listen
-                </button>
+                <span class="eyebrow" id="puzzle-source">TRAINING</span
+                ><button class="text-button" id="puzzle-listen">♬ Listen</button>
               </div>
               <div class="coach-stage" id="puzzle-coach-stage">
                 <div class="coach-stage-content">
@@ -386,28 +450,24 @@
                 </div>
                 <div id="prediction-card" class="teaching-card" hidden></div>
               </div>
-              <div class="actions">
-                <button class="secondary" id="hint">Get a hint</button
-                ><button class="secondary" id="solution">
-                  Show me the move</button
+              <div class="actions puzzle-actions">
+                <button class="secondary" id="hint">Hint</button
+                ><button class="secondary" id="solution">Show move</button
                 ><button class="primary" id="next-puzzle">
-                  Skip position →
+                  Skip →
                 </button>
               </div>
-              <p class="fine">
-                Solve the critical moves against the strongest replies. The
-                puzzle ends when the idea is resolved. Hints and retries help
-                you learn; unaided success grows your review interval.
-              </p>
+              <button class="practice-link" id="retry-reply" hidden>See why <span>Watch the reply →</span></button>
               <div
                 id="reward-banner"
                 class="reward-banner"
                 role="status"
                 hidden
               ></div>
+              <div id="reflection-card" class="teaching-card" hidden></div>
               <div id="puzzle-assessment" class="move-assessment"></div>
               <div id="puzzle-evidence" class="evidence-list"></div>
-              <div id="reflection-card" class="teaching-card" hidden></div>
+
               <button class="text-button" id="puzzle-return" hidden>
                 ↩ Return to practice position
               </button>
@@ -425,9 +485,186 @@
             <div class="panel">
               <span class="eyebrow">YOUR PATTERN LIBRARY</span>
               <div id="theme-library" class="theme-library"></div>
+              <button class="primary" id="training-missed" hidden>Retry misses</button>
               <button class="secondary" id="training-review">
                 Review learned positions
               </button>
+            </div>
+          </div>
+        </section>
+        <section id="endgames" class="page">
+          <div class="endgame-tools">
+            <button class="secondary" id="endgame-back">← Training</button>
+            <select id="endgame-kind" aria-label="Endgame exercise">
+              <option value="queen">Queen checkmate</option>
+              <option value="rook">Rook checkmate</option>
+              <option value="pawn">Promote a pawn</option>
+              <option value="defend">Find the draw</option>
+            </select>
+            <select id="endgame-level" aria-label="Starting distance">
+              <option value="quick">Short finish</option>
+              <option value="standard" selected>Standard</option>
+              <option value="deep">Long finish</option>
+            </select>
+            <div class="opening-tabs" role="group" aria-label="Your side">
+              <button id="endgame-white" aria-pressed="true">White</button>
+              <button id="endgame-black" aria-pressed="false">Black</button>
+            </div>
+          </div>
+          <div class="panel" id="endgame-load" role="status">
+            <span id="endgame-loading">Finding a position…</span>
+            <button class="secondary" id="endgame-reload" hidden>Try again</button>
+          </div>
+          <div class="workspace" id="endgame-workspace" hidden>
+            <div class="board-column">
+              <div class="opening-position">
+                <strong id="endgame-turn"></strong>
+                <span id="endgame-last"></span>
+                <button class="text-button" id="endgame-flip">↻ Flip</button>
+              </div>
+              <div id="endgame-board" class="board" aria-label="Endgame chessboard"></div>
+              <div id="endgame-actions" class="opening-actions">
+                <button class="secondary" id="endgame-undo">Undo</button>
+                <button class="secondary" id="endgame-map" aria-pressed="false">Move map</button>
+                <button class="primary" id="endgame-hint">Hint</button>
+              </div>
+              <div id="endgame-finish" class="opening-actions" hidden>
+                <button class="secondary" id="endgame-reset">Restart</button>
+                <button class="primary" id="endgame-convert" hidden>Play to mate</button>
+                <button class="primary" id="endgame-continue">Next position →</button>
+              </div>
+              <div class="assist-toolbar" aria-label="Board assist">
+                <button class="secondary assist-toggle" id="endgame-assist" aria-pressed="false">◎ Assist off</button>
+                <span class="assist-legend" aria-label="Teal for your control, coral for opponent control, split for both">
+                  <span><i class="assist-swatch you"></i>You</span>
+                  <span><i class="assist-swatch opponent"></i>Opponent</span>
+                  <span><i class="assist-swatch both"></i>Both</span>
+                </span>
+              </div>
+            </div>
+            <div class="endgame-coach">
+              <section class="panel endgame-advice">
+                <div class="opening-row">
+                  <span class="eyebrow" id="endgame-label">ENDGAME</span>
+                  <button id="endgame-listen" class="text-button">♬ Listen</button>
+                </div>
+                <div role="status" aria-live="polite">
+                  <h3 id="endgame-heading"></h3>
+                  <p id="endgame-cue"></p>
+                </div>
+                <div id="endgame-key" hidden>
+                  <span><i class="mark-fast">★</i> <span id="key-fast">Fastest</span></span>
+                  <span id="key-win"><i class="mark-win">✓</i> Wins</span>
+                  <span><i class="mark-slip">×</i> <span id="key-slip">Draws</span></span>
+                </div>
+              </section>
+              <section class="panel endgame-route">
+                <div class="opening-row">
+                  <span class="eyebrow" id="endgame-track-title">YOUR ROUTE</span>
+                  <span id="endgame-attempt"></span>
+                </div>
+                <div id="endgame-stats">
+                  <div><b id="endgame-initial"></b><small>At the start</small></div>
+                  <div><b id="endgame-played"></b><small>You played</small></div>
+                  <div><b id="endgame-left"></b><small id="endgame-distance-label">To mate</small></div>
+                </div>
+                <div id="endgame-log" aria-label="Moves in this exercise"></div>
+                <p id="endgame-note"></p>
+                <div class="opening-row">
+                  <button id="endgame-start-over" class="secondary">Restart</button>
+                  <button id="endgame-new" class="secondary">New position →</button>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+        <section id="openings" class="page">
+          <div class="opening-tools">
+            <button id="opening-back" class="secondary">← Training</button>
+            <select id="opening-select" aria-label="Choose an opening" disabled>
+              <option>Loading openings…</option>
+            </select>
+            <div class="opening-tabs" role="group" aria-label="Choose your pieces">
+              <button id="opening-white" aria-pressed="true">White</button>
+              <button id="opening-black" aria-pressed="false">Black</button>
+            </div>
+            <div class="opening-tabs" role="group" aria-label="Practice mode">
+              <button id="opening-learn" aria-pressed="true">Learn</button>
+              <button id="opening-test" aria-pressed="false">Test me</button>
+            </div>
+          </div>
+          <div id="opening-load" class="panel" role="status">
+            <span id="opening-load-status">Preparing your board…</span>
+            <button class="secondary" id="opening-reload" hidden>Retry</button>
+          </div>
+          <div class="workspace" id="opening-workspace" hidden>
+            <div class="board-column">
+              <div class="opening-position">
+                <strong id="opening-turn"></strong>
+                <span id="opening-last"></span>
+                <button id="opening-flip" class="text-button">↻ Flip</button>
+              </div>
+              <div id="opening-board" class="board" aria-label="Opening practice chessboard"></div>
+              <div id="opening-finish" class="opening-actions" hidden>
+                <button id="opening-again" class="primary">Test me</button>
+                <button id="opening-replay" class="secondary">Replay</button>
+                <button id="opening-next" class="secondary">Next line →</button>
+              </div>
+              <div id="opening-preview" class="opening-actions" hidden>
+                <button id="opening-prev" class="secondary">← Back</button>
+                <button id="opening-result" class="secondary">Result</button>
+                <button id="opening-forward" class="primary">Next →</button>
+              </div>
+              <div class="opening-actions" id="opening-controls">
+                <button id="opening-reset" class="secondary">Restart</button>
+                <button id="opening-hint" class="primary">Hint</button>
+                <button id="opening-show" class="secondary">Show move</button>
+              </div>
+              <div class="assist-toolbar" aria-label="Board assist">
+                <button class="secondary assist-toggle" id="opening-assist" aria-pressed="false">◎ Assist off</button>
+                <span class="assist-legend" aria-label="Teal for your control, coral for opponent control, split for both">
+                  <span><i class="assist-swatch you"></i>You</span>
+                  <span><i class="assist-swatch opponent"></i>Opponent</span>
+                  <span><i class="assist-swatch both"></i>Both</span>
+                </span>
+              </div>
+            </div>
+            <div class="opening-coach">
+              <section class="panel opening-guidance">
+                <div class="opening-row">
+                  <span class="eyebrow" id="opening-step"></span>
+                  <button id="opening-listen" class="text-button">♬ Listen</button>
+                </div>
+                <div id="opening-meter" aria-hidden="true"></div>
+                <div id="opening-prompt" role="status" aria-live="polite">
+                  <h3 id="opening-heading"></h3>
+                  <p id="opening-cue"></p>
+                  <p id="opening-feedback"></p>
+                </div>
+                <button id="opening-save" class="text-button" hidden>Retry saving result</button>
+              </section>
+              <section class="panel opening-score">
+                <div class="opening-row">
+                  <span class="eyebrow">YOUR LINE</span>
+                  <span id="opening-side"></span>
+                </div>
+                <div id="opening-log" aria-label="Moves played in this opening"></div>
+                <p id="opening-game" hidden></p>
+                <p id="opening-plan"></p>
+                <p id="opening-habit"></p>
+              </section>
+              <section class="panel opening-history">
+                <div class="opening-row">
+                  <span class="eyebrow">IN YOUR GAMES</span>
+                  <span id="opening-stats"></span>
+                </div>
+                <div id="opening-results" hidden></div>
+                <p id="opening-sample"></p>
+                <div class="opening-row">
+                  <span id="opening-recall"></span>
+                  <button id="opening-retry" class="text-button" hidden>Retry misses</button>
+                </div>
+              </section>
             </div>
           </div>
         </section>
@@ -588,7 +825,7 @@
                 </button>
                 <details class="game-options" id="game-options">
                   <summary>
-                    More options <span aria-hidden="true">⌄</span>
+                    <span class="options-name">More<span> options</span></span> <span aria-hidden="true">⌄</span>
                   </summary>
                   <div>
                     <button class="secondary" id="new-game">New game</button>
@@ -619,6 +856,21 @@
                 </div>
                 <div class="coach-stage" id="play-coach-stage">
                   <div class="coach-stage-content">
+                    <div id="choose-side">
+                      <span class="eyebrow">PLAY AS</span>
+                      <div role="group" aria-label="Choose your side">
+                        <button type="button" class="secondary" data-side="white" aria-pressed="true">
+                          <img src="/pieces/wK.svg" alt="" />White
+                        </button>
+                        <button type="button" class="secondary" data-side="black" aria-pressed="false">
+                          <img src="/pieces/bK.svg" alt="" />Black
+                        </button>
+                        <button type="button" class="secondary" data-side="random" aria-pressed="false">
+                          <span class="split-stone" aria-hidden="true"></span>Random
+                        </button>
+                      </div>
+                    </div>
+                    <button class="primary" id="retry-bot" hidden>Retry opponent move</button>
                     <div id="play-grade" class="grade-tag neutral">
                       LET’S PLAY
                     </div>
@@ -628,18 +880,17 @@
                       role="status"
                       aria-live="polite"
                     >
-                      Your turn. Take your time.
+                      Move a white piece to start, or choose a side above.
                     </div>
                     <p id="coach-explanation" class="coach-copy">
-                      Play at your pace. I’ll explain important moments; you can
-                      ask about any move.
+                      I’ll flag turning points. Ask for an explanation whenever you like.
                     </p>
                   </div>
                 </div>
                 <div class="actions">
                   <button class="primary" id="coach-hint">Help me think</button
                   ><button class="secondary" id="coach-best" disabled>
-                    Show better move</button
+                    Compare moves</button
                   ><button class="primary" id="coach-resume" hidden>
                     Return to game
                   </button>
@@ -668,20 +919,32 @@
             </div>
             <div class="counter" id="game-count"></div>
           </div>
+          <div class="review-tools">
+          <div class="picker-row">
+          <button id="find-game" class="secondary" aria-keyshortcuts="/" aria-label="Search games" title="Search games (/)"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+          <label class="review-picker"
+            ><span class="sr-only">Choose a game</span><select
+              id="review-select"
+              aria-label="Choose a game to review"
+            ></select
+          ></label>
+          </div>
+            <button class="secondary" id="second-chance" disabled title="Replay your biggest decisions without seeing the answer">Second chance</button>
           <div class="library-toolbar">
-            <button class="primary" id="import-pgn">＋ Import PGN</button
+            <button class="secondary" id="library-chesscom" title="Connect or sync your Chess.com games">Chess.com</button>
+            <button class="secondary" id="import-pgn">Import PGN</button
             ><a
               class="secondary download-link"
               id="export-library"
               href="/api/games/pgn"
               download
-              >↓ Export all games</a
+              >Export all</a
             ><a
               class="secondary download-link"
               id="export-game"
               href="/api/games/0/pgn"
               download
-              >↓ Export selected game</a
+              >Export game</a
             ><input
               type="file"
               id="pgn-files"
@@ -694,32 +957,18 @@
             <summary>Import details</summary>
             <ul id="import-messages"></ul>
           </details>
-          <label class="review-picker"
-            >CHOOSE A GAME<select
-              id="review-select"
-              aria-label="Choose a game to review"
-            ></select
-          ></label>
-          <div class="review-journey">
-            <div>
-              <span class="eyebrow">GUIDED GAME REVIEW</span
-              ><strong id="guided-caption"
-                >Learn from the moments that changed your game.</strong
-              >
-            </div>
-            <button class="primary" id="guided-review">
-              Start guided review →</button
-            ><button class="secondary" id="guided-next" hidden>
-              Next lesson →</button
-            ><button class="text-button" id="guided-exit" hidden>
-              Exit guide
-            </button>
           </div>
-          <div
-            id="review-story"
-            class="review-story"
-            aria-label="Game turning points"
-          ></div>
+          <div class="panel review-empty" id="review-empty" hidden>
+            <h2>Review your first game</h2>
+            <p>Connect your Chess.com username or import a PGN file above. You can also play the bot and review the game here.</p>
+            <button class="secondary" id="review-start-game">Play a game →</button>
+          </div>
+          <div id="review-wait" class="panel" hidden>
+            <h3 id="waiting-title"></h3>
+            <p id="waiting-message" role="status"></p>
+            <button class="secondary" id="retry-review" hidden>Retry review</button>
+            <button class="secondary" id="waiting-training">Practise while you wait →</button>
+          </div>
           <div class="workspace review-workspace">
             <div class="board-column">
               <div class="player-strip">
@@ -729,6 +978,8 @@
                   ><small id="review-subtitle">Preparing your game…</small>
                 </div>
                 <span id="review-ply" class="counter"></span>
+                <button id="review-explore" class="secondary" disabled aria-pressed="false"
+                  title="Play a different line from this position">What if?</button>
               </div>
               <div class="board-with-eval">
                 <div class="eval-rail" aria-label="Position evaluation">
@@ -741,23 +992,17 @@
                   aria-label="Game replay chessboard"
                 ></div>
               </div>
-              <div class="assist-toolbar" aria-label="Board assist">
-                <button
-                  class="secondary assist-toggle"
-                  id="game-assist"
-                  aria-pressed="false"
-                  title="Show squares controlled by each side"
-                >
-                  ◎ Assist off
-                </button>
-                <span
-                  class="assist-legend"
-                  aria-label="Teal: your control. Coral: opponent control. Split: both sides."
-                >
-                  <span><i class="assist-swatch you"></i>You</span>
-                  <span><i class="assist-swatch opponent"></i>Opponent</span>
-                  <span><i class="assist-swatch both"></i>Both</span>
-                </span>
+              <div id="explore-transport" class="explore-only" role="group" aria-label="Explore a variation">
+                <div class="explore-row">
+                  <strong id="explore-turn" role="status"></strong>
+                  <button id="explore-flip" class="text-button">Flip board</button>
+                </div>
+                <div class="explore-buttons">
+                  <button id="explore-undo" class="secondary" aria-keyshortcuts="ArrowLeft">← Undo</button>
+                  <button id="explore-redo" class="secondary" aria-keyshortcuts="ArrowRight">Redo →</button>
+                  <button id="explore-hint" class="secondary">Hint</button>
+                  <button id="explore-best" class="primary">Play best</button>
+                </div>
               </div>
               <div
                 class="review-transport"
@@ -826,6 +1071,24 @@
                   </button>
                 </div>
               </div>
+              <div class="assist-toolbar" aria-label="Board assist">
+                <button
+                  class="secondary assist-toggle"
+                  id="game-assist"
+                  aria-pressed="false"
+                  title="Show squares controlled by each side"
+                >
+                  ◎ Assist off
+                </button>
+                <span
+                  class="assist-legend"
+                  aria-label="Teal: your control. Coral: opponent control. Split: both sides."
+                >
+                  <span><i class="assist-swatch you"></i>You</span>
+                  <span><i class="assist-swatch opponent"></i>Opponent</span>
+                  <span><i class="assist-swatch both"></i>Both</span>
+                </span>
+              </div>
               <div
                 id="eval-chart"
                 class="eval-chart"
@@ -837,17 +1100,47 @@
               </div>
             </div>
             <div class="coach-column">
+              <section id="explore-info" class="explore-only panel">
+                <div class="explore-row">
+                  <span class="eyebrow">YOUR LINE</span>
+                  <label class="explore-auto" title="After you move, the adaptive bot plays one reply">
+                    <input id="explore-auto" type="checkbox" /> Bot replies
+                  </label>
+                  <button id="explore-reset" class="text-button">Start over</button>
+                </div>
+                <h3 id="explore-origin"></h3>
+                <div id="explore-line" role="group" aria-label="Go to a position in your line"></div>
+                <div class="explore-row explore-original">
+                  <span id="explore-compare"></span>
+                  <button class="secondary" id="explore-replace"></button>
+                </div>
+              </section>
+          <div class="review-journey">
+            <div>
+              <span class="eyebrow">GUIDED GAME REVIEW</span
+              ><strong id="guided-caption"
+                >Play through your turning points.</strong
+              >
+            </div>
+            <button class="primary" id="guided-review">
+              Guided review →</button
+            ><button class="secondary" id="guided-next" hidden>
+              Next lesson →</button
+            ><button class="text-button" id="guided-exit" hidden>
+              Exit guide
+            </button>
+          </div>
               <div class="review-summary">
                 <div>
                   <strong id="review-accuracy">—</strong
                   ><span>MOVE QUALITY</span>
                 </div>
-                <div>
+                <button data-jump-grade="mistake" disabled>
                   <strong id="review-mistakes">—</strong><span>MISTAKES</span>
-                </div>
-                <div>
+                </button>
+                <button data-jump-grade="blunder" disabled>
                   <strong id="review-blunders">—</strong><span>BLUNDERS</span>
-                </div>
+                </button>
               </div>
               <div class="panel coach-panel">
                 <div class="panel-heading">
@@ -856,7 +1149,18 @@
                     ✦ Explain this move
                   </button>
                 </div>
+                <div id="explore-heading" class="explore-only explore-row">
+                  <span class="eyebrow">MOVE INSIGHT</span>
+                  <button id="explore-explain" class="text-button">✦ Explain move</button>
+                </div>
                 <div class="coach-stage" id="game-coach-stage">
+                  <div id="explore-insight" class="explore-only" role="status">
+                    <span id="explore-grade" class="grade-tag neutral"></span>
+                    <h3 id="explore-title"></h3>
+                    <p id="explore-copy" class="coach-copy"></p>
+                    <button id="explore-watch" class="secondary" hidden>Watch a continuation →</button>
+                    <button id="explore-retry" class="secondary" hidden>Retry analysis</button>
+                  </div>
                   <div class="coach-stage-content">
                     <div id="review-grade" class="grade-tag neutral">
                       STARTING POSITION
@@ -888,6 +1192,8 @@
                       <button id="perspective-continue" class="primary">
                         Skip · continue review →
                       </button>
+                      <button id="decision-hint" class="secondary" hidden>Get a hint</button>
+                      <button id="decision-review" class="secondary" hidden>Review game</button>
                       <button id="perspective-reveal" class="secondary">
                         Show the response
                       </button>
@@ -924,7 +1230,14 @@
                   ◎ Practice this moment <span>→</span>
                 </button>
                 <div id="review-opening" class="opening-note"></div>
+                <button id="review-practice-endgame" class="secondary" hidden></button>
+                <button id="review-practice-opening" class="secondary" hidden></button>
               </div>
+          <div
+            id="review-story"
+            class="review-story"
+            aria-label="Game turning points"
+          ></div>
               <div class="panel move-panel">
                 <span class="eyebrow">MOVE BY MOVE</span>
                 <div id="move-list" class="move-list"></div>
@@ -939,9 +1252,8 @@
         <section id="settings" class="page">
           <div class="page-intro">
             <div>
-              <span class="eyebrow">MAKE YOURSELF AT HOME</span>
-              <h2>Your coach. Your pace.</h2>
-              <p>Changes save automatically on this browser.</p>
+              <button id="settings-back" class="secondary">← Back to overview</button>
+              <p>Changes save automatically on this device.</p>
             </div>
             <span class="status-pill" id="settings-saved" role="status"
               >All changes saved</span
@@ -960,7 +1272,7 @@
                 <div class="settings-heading">
                   <span class="setting-icon">◖♪</span>
                   <div>
-                    <h3>A voice beside the board</h3>
+                    <h3>Voice & coaching</h3>
                     <p>Natural local narration, paired with the position.</p>
                   </div>
                 </div>
@@ -1275,6 +1587,37 @@
                     <p>Import games or take your library with you as PGN.</p>
                   </div>
                 </div>
+                <section class="chess-sync" id="chess-sync" aria-labelledby="sync-title">
+                  <div class="sync-heading">
+                    <h4 id="sync-title">Chess.com</h4>
+                    <span id="sync-badge">Public games</span>
+                  </div>
+                  <form id="sync-form">
+                    <p>Import up to 25 of your latest finished games. Only your public username is needed. No password or sign-in.</p>
+                    <label for="sync-name">Your Chess.com username</label>
+                    <div class="sync-entry">
+                      <input id="sync-name" type="text" placeholder="Username" autocapitalize="none" spellcheck="false" autocomplete="off" maxlength="50" required />
+                      <button id="sync-connect" class="primary" type="submit">Connect &amp; import</button>
+                    </div>
+                  </form>
+                  <div id="sync-account" hidden>
+                    <strong id="sync-username"></strong>
+                    <p id="sync-summary"></p>
+                  </div>
+                  <label class="sync-option">
+                    <input type="checkbox" id="sync-auto" checked />
+                    <span><strong>Import new games automatically</strong>
+                      <small>Check every 12 hours while Knightlight is open and on launch when due. Chess.com may take time to publish games.</small>
+                    </span>
+                  </label>
+                  <div class="sync-actions" id="sync-actions" hidden>
+                    <button class="primary" id="sync-now">Sync now</button>
+                    <button class="secondary" id="sync-view" hidden>Review latest game →</button>
+                    <button class="text-button" id="sync-disconnect" title="Stop syncing and keep your imported games">Disconnect</button>
+                  </div>
+                  <p id="sync-message" role="status" aria-live="polite"></p>
+                  <small id="sync-privacy">Knightlight reads public archives from api.chess.com. Your library and analysis stay on this device.</small>
+                </section>
                 <div class="settings-data-actions">
                   <button class="primary" id="settings-import">
                     Import games</button
@@ -1289,8 +1632,7 @@
                 </div>
                 <p class="fine">
                   Bot games save automatically. Voice and chess analysis run
-                  locally on this computer. Preferences are stored in this
-                  browser.
+                  locally. Disconnecting keeps your imported games.
                 </p>
                 <button class="text-button" id="reset-preferences">
                   Restore default preferences
@@ -1356,19 +1698,52 @@
         </button>
       </div>
     </dialog>
+    <dialog id="game-finder" aria-labelledby="finder-title">
+      <form method="dialog" class="finder-header">
+        <h2 id="finder-title">Find a game</h2>
+        <button class="secondary" aria-label="Close search" id="finder-close">×</button>
+      </form>
+      <div class="finder-inputs">
+        <input id="finder-query" type="search" autocomplete="off" autofocus placeholder="Player, event or date" aria-label="Search by player, event or date" />
+        <select id="finder-source" aria-label="Game source">
+          <option value="">All sources</option>
+          <option value="chesscom">Chess.com</option>
+          <option value="practice">Bot games</option>
+          <option value="pgn">PGN files</option>
+        </select>
+        <select id="finder-result" aria-label="Game result">
+          <option value="">All results</option>
+          <option value="Win">Wins</option>
+          <option value="Loss">Losses</option>
+          <option value="Draw">Draws</option>
+          <option value="Unfinished">Unfinished</option>
+        </select>
+      </div>
+      <div class="finder-summary">
+        <span id="finder-count" role="status"></span>
+        <button id="finder-reset" class="text-button" disabled>Clear filters</button>
+      </div>
+      <div id="finder-list" aria-label="Matching games"></div>
+    </dialog>
     <script src="/api/preferences/bootstrap.js"></script>
-    <script src="/preferences.js?v=32"></script>
-    <script src="/motion.js?v=32"></script>
-    <script src="/assist.js?v=32"></script>
-    <script src="/app.js?v=33"></script>
-    <script src="/studio.js?v=32"></script>
-    <script src="/play-stats.js?v=1"></script>
-    <script src="/learning.js?v=33"></script>
-    <script src="/lessons.js?v=32"></script>
-    <script src="/library.js?v=32"></script>
-    <script src="/experience.js?v=32"></script>
-    <script src="/review.js?v=32"></script>
-    <script src="/perspective.js?v=32"></script>
-    <script src="/ending.js?v=32"></script>
+    <script src="/preferences.js?v=34"></script>
+    <script src="/motion.js?v=34"></script>
+    <script src="/assist.js?v=38"></script>
+    <script src="/app.js?v=42"></script>
+    <script src="/studio.js?v=41"></script>
+    <script src="/play-stats.js?v=2"></script>
+    <script src="/learning.js?v=38"></script>
+    <script src="/lessons.js?v=37"></script>
+    <script src="/library.js?v=35"></script>
+    <script src="/experience.js?v=37"></script>
+    <script src="/review.js?v=37"></script>
+    <script src="/perspective.js?v=35"></script>
+    <script src="/explore.js?v=1"></script>
+    <script src="/openings.js?v=2"></script>
+    <script src="/endgames.js?v=1"></script>
+    <script src="/ending.js?v=36"></script>
+    <script src="/insights.js?v=2"></script>
+    <script src="/chesscom.js?v=1"></script>
+    <script src="/flow.js?v=1"></script>
   </body>
 </html>

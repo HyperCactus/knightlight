@@ -2,7 +2,68 @@
 
 Detailed controls, learning methods, data formats, and credits. For installation, see [the desktop guide](DESKTOP.md).
 
+## Start with your own games
+
+On **Overview**, choose **Try this position** or click the board. **Second chance** takes you back to a missed opportunity. **Play it again** asks you to rediscover a good move. The board faces your side. Try your move, ask for a visual hint or reveal the answer. Afterward, choose **Review game** to see the original game from that position.
+
+- **Choose a phase.** Filter by side and the last 5, 10 or 25 reviewed games. Select **Practise** on a phase to see its positions, then use the arrows beside the preview to browse. If no position fits, you can still start a training puzzle.
+- **Read the report.** Accuracy averages your move scores. The opening covers the first 10 moves by each side. A position with at most two pieces besides kings and pawns, or up to four such pieces with no queens, counts as an endgame. Everything else is the middlegame. The comparison appears when both groups have the requested number of games.
+- **Come back later.** Your first completed attempt of the day sets the next review date for each board. Success without help stretches the interval from one day to 3, 7, 14 and 30 days. A hint, wrong guess or reveal before completion brings it back tomorrow. This schedule stays separate from your rating and puzzle XP.
+- **Daily practice** starts a fresh mix sized to the positions left in your goal. Once you reach the goal, **Extra practice** offers another session.
+
+### Pick up where you left off
+
+- On **Overview**, choose **Resume game** to return to your live board. A dot beside **Play & coach** marks a game in progress. **Resume session** returns to your current daily puzzle, including any hint you opened.
+- **Review latest game** opens your most recent completed game. If you leave a review partway through, **Resume review** goes back to that move. Review and daily session shortcuts remember your place while Knightlight stays open.
+- Use **Find game** on Overview, the magnifying glass in Game review, or press `/` in either section. Search by player, date or event and filter by source and result. Use the arrow keys to browse, Enter to open a game and Escape to close the finder.
+- In Game review, select a nonzero **Mistakes** or **Blunders** count to see that move. Select it again to jump to the next one.
+
+### Chess.com sync
+
+Open **Settings → Your games** or choose **Chess.com** from **Game review**. Enter your Chess.com username, then choose **Connect & import**. Knightlight reads [public game archives](https://www.chess.com/news/view/published-data-api) by username. It never asks for your password or verifies account ownership.
+
+![The Chess.com username field, import button and automatic import option in Settings](screenshots/chesscom.png)
+
+- The first import looks for up to 25 finished standard games across your three most recent monthly archives. Open **Review latest game** to start. For older games, use **Import games** with a PGN file. If a game is already in your library, Knightlight links your side without creating a second copy or replacing an existing player assignment.
+- Leave **Import new games automatically** on to check every 12 hours while the app is open and at launch when due. Use **Sync now** for a manual check. [Chess.com caches public data](https://support.chess.com/en/articles/9650547-what-is-the-pubapi-and-how-do-i-use-it), so recently finished games may take time to appear.
+- Turn off automatic imports to sync manually, or **Disconnect** to stop checking that username. Your imported games and analysis stay on this device.
+
 ## Play and learn
+
+**Choose your side** in Play & coach. Move a white piece to start immediately, choose **Black** to let the bot open, or choose **Random**. **Flip** changes the view and keeps you on the same team. The clock, captures, result and review follow your side. If the opponent cannot reply, choose **Retry opponent move** to continue from the same board.
+
+**Openings** is available from Overview and Training. Choose White or Black and one of 12 lines. In **Learn**, use the coach’s goal and the marked squares to find a move. **Hint** lights up the piece and **Show move** adds an arrow. After finishing, select any move or choose **Replay** to see both sides’ ideas. Use the arrow keys to step through and **Esc** to return to the result.
+
+- **Start from a real game.** In Game review, look for the practice button under the opening name. When your game follows a supported opening, you can practise the remaining decisions from the first difference. If your opponent chose a different move, watch the suggested reply first. **← Review** takes you back to the same point in the game.
+- **Test me** covers all five decisions for your side. A hint, revealed move or different move counts as a miss for recall. A different move can still earn a good engine grade. **Retry misses** isolates those decisions, even after restarting. Complete another full test to update the score.
+- **Your next review** starts one day after a clean test. Further clean tests on different days extend the gap to 3, 7, 14 and then 30 days. A miss brings the line back tomorrow. Each side has its own schedule. Opening practice leaves your game history, rating and puzzle XP unchanged.
+- **Suggestions** put due lines first and give extra weight to openings you often play or lose. The record counts completed games on your side with the exact starting moves shown. Games reaching the same position in a different move order are excluded.
+
+**Endgames** is available from Overview and Training. Choose a side, then choose a queen, rook or pawn ending and a starting distance. Try **Find the draw** to defend against a pawn. There’s exactly one saving move in each defensive exercise.
+
+- **Finish a win.** Play against a king that resists for as long as possible. The distance is measured in your moves. Any move that preserves the win counts. After a safe promotion, **Play to mate** continues with the new piece.
+- **Compare moves.** Turn on **Move map** and select a piece. A star marks the quickest win, a tick marks a longer win and a cross marks a draw. When defending, the star marks the only draw and a cross marks a loss. Hover or focus a square for a preview. A promotion square shows the best result among the available pieces.
+- **Try again.** For a clue, choose **Hint**, then **Show move** for the arrow. **Undo** restores your previous decision, even during a reply. After mate or stalemate, the arrows show which pieces cover the king’s exits.
+- **Use your own games.** When a reviewed game contains a suitable three-piece ending, its practice button takes you to a missed win or missed draw when possible. **← Review** returns to the original position. Endgame practice stays separate from game history, puzzle XP and rating.
+
+**Puzzle test** starts from Overview or Training. Try up to five fresh positions with the theme and solution length hidden. A first-try solve means finding the full continuation without a hint, reveal or wrong guess. A skip counts as missed. Choose **Retry missed positions** at the end for a shorter practice set. Repeating a position on the same day cannot earn its completion reward twice.
+
+**Get a hint** asks a question about the current position. For a knight fork, look at the highlighted targets and find a square that attacks both. **Show move** adds the arrow when you want the answer.
+
+**Retry misses** appears on Overview and in the pattern library when you have something to revisit. It offers up to five positions, oldest first. A wrong guess or hint keeps the position available even if you close the app before finishing. Solve it unaided to clear it from this list. Repeating a position the same day cannot earn its puzzle XP twice.
+
+**See why** shows how the opponent could answer a wrong guess. You can then try again from the original position. After a multi-move solve, **Replay tactic** follows the moves you actually found. The optional question checks a relationship on the board after your first successful move. The pattern library shows your percentage of unaided attempts for each theme.
+
+**What if?** opens a practice board at the position shown in Game review, including moves in the engine continuation. Choose **Replace** to rewind the last move. If the position ends the game, the board opens one move earlier.
+
+- Play either side or turn on **Bot replies**. The adaptive bot answers each move you make by hand. Turning it off cancels a pending reply.
+- Try **Hint** to highlight the piece, then **Show** for the move. **Play best** plays the local engine’s choice. **Explain move** opens a visual lesson. When a short follow-up is available, **Watch the line** shows how it plays out.
+- Compare the two moves from the same position. The side beside each score has the estimated advantage. A gold arrow shows the attack and a blue arrow shows the defender.
+- Click a move in your line or use the arrow keys to step through it. Playing a different move replaces the continuation. **Start over** clears your moves. **Review** or **Esc** closes the line and restores your place in the game. With a lesson or promotion picker open, **Esc** closes that first.
+
+The line is temporary. Your saved games, rating, XP and training profile stay unchanged.
+
+**Second chance** in Game review hides the move list, evaluations and original answer. Play the position from your side, try again or reveal the suggested move. The coach compares your idea with the game. Choose **Back to review** to return to the same move and orientation. The button is disabled when the game has no suitable decisions.
 
 - **Overview:** your daily goal ring, learning XP and level, milestones, record, weighted rating, actionable weaknesses, and a short daily session.
 - **Training:** 100,000 distinct offline Lichess puzzles plus suitable opportunities from your own games. Fresh mode remembers opened and skipped positions across restarts. Sessions target your weaker themes while mixing patterns and difficulty, with equivalent strong answers accepted. Each exercise ends when the critical idea is resolved, within five player moves. Choose a focus, use visual hints, inspect diagrams, or listen to the explanation. A weekly activity chart and pattern library show what is becoming familiar. Daily sessions can pause for reply prediction; a recall question helps consolidate the rule.
@@ -63,6 +124,7 @@ In **Game review**, use **Import PGN** to choose one or more files without resta
 - `data/sessions/`: individual saved practice games, dates, and rating samples. Each move updates only its session record.
 - `data/sessions.json`: legacy practice archive; retained unchanged and overlaid by newer session records.
 - `data/imports.json`: games imported through the interface.
+- `data/chesscom.json` stores the optional public username, sync schedule and import status.
 - `data/library-order.json`: stable game identity order across imports and practice sessions.
 - `data/practice.json`: card schedules, outcomes, daily activity, XP, and reward deduplication.
 - `data/preferences.json`: saved interface, audio, learning and opponent settings, with a preceding-record `.bak` backup.

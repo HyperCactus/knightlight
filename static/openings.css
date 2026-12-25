@@ -1,0 +1,390 @@
+/* Training stays in the main navigation while a line is open. */
+#training-openings {
+  margin-left: auto;
+  padding: 6px 12px;
+  min-height: 42px;
+  flex: none;
+  color: var(--accent);
+}
+@media (min-width: 1100px) {
+  .study-paths:not(:has(#overview-missed:not([hidden]))) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .study-paths:has(#overview-missed:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.opening-tools {
+  display: grid;
+  grid-template-columns: auto minmax(160px, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+#openings button:not(.square),
+#openings select {
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+#openings select {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  padding-block: 10px;
+}
+.opening-tabs {
+  display: flex;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 3px;
+  gap: 4px;
+}
+.opening-tabs button {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 6px 15px;
+  color: var(--muted);
+  font-weight: 650;
+  border-radius: 9px;
+  flex: 1;
+  white-space: nowrap;
+}
+.opening-tabs button:hover {
+  background: var(--surface2);
+  color: var(--ink);
+}
+.opening-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+#openings .board-note {
+  display: none;
+}
+.opening-position,
+.opening-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.opening-position {
+  margin: 0 0 6px;
+}
+#opening-turn {
+  font-size: 16px;
+}
+#opening-last {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.opening-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.opening-actions > button {
+  flex: 1;
+  padding-inline: 8px;
+}
+#opening-show {
+  flex: 1.4;
+}
+#openings .assist-toolbar {
+  margin-top: 12px;
+}
+.opening-coach {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.opening-coach .panel {
+  min-width: 0;
+  margin: 0;
+  padding: 17px 21px;
+}
+.opening-coach .opening-guidance {
+  padding-top: 9px;
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+.opening-guidance .eyebrow {
+  color: var(--accent);
+}
+#opening-meter,
+#opening-log {
+  display: grid;
+  gap: 6px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+#opening-meter {
+  margin: 4px 0 16px;
+}
+#opening-meter span {
+  background: var(--line);
+  height: 6px;
+  border-radius: 4px;
+}
+#opening-meter .current {
+  background: color-mix(in srgb, var(--accent) 46%, var(--surface));
+}
+#opening-meter .clean,
+#opening-results .wins {
+  background: var(--accent);
+}
+#opening-meter .helped {
+  background: var(--gold);
+}
+#opening-prompt {
+  min-height: 137px;
+}
+#openings h3 {
+  font-size: clamp(22px, 2.05vw, 28px);
+  margin: 0 0 9px;
+  line-height: 1.15;
+}
+.opening-coach p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+.opening-coach p:empty {
+  display: none;
+}
+#opening-cue {
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--ink);
+  margin: 0;
+}
+#opening-feedback {
+  color: var(--accent);
+}
+#opening-side,
+#opening-stats,
+#opening-recall {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 550;
+}
+#opening-log {
+  margin-top: 12px;
+}
+#opening-log > div {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 5px 3px;
+}
+#opening-log small {
+  color: var(--faint);
+  font-weight: 600;
+  font-size: 11px;
+}
+#opening-log :is(button, span) {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.85;
+  border-radius: 5px;
+}
+#opening-log :is(button, span).clean {
+  color: var(--accent);
+}
+#opening-log :is(button, span).helped {
+  color: var(--gold);
+}
+#opening-log :is(button, span)[aria-current] {
+  background: var(--surface2);
+}
+#opening-habit {
+  color: var(--accent);
+}
+#opening-results {
+  display: flex;
+  overflow: hidden;
+  border-radius: 6px;
+  height: 7px;
+  gap: 2px;
+  margin-top: 12px;
+}
+#opening-results .losses {
+  background: #e8977c;
+}
+#opening-results .draws {
+  background: var(--faint);
+}
+.opening-history .opening-row:last-child {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+  flex-wrap: wrap;
+}
+#opening-load[hidden],
+#opening-workspace[hidden],
+#opening-results[hidden] {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .opening-tools {
+    max-width: 660px;
+    margin-inline: auto;
+  }
+  #opening-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  #opening-workspace .board-column,
+  #opening-workspace .opening-coach {
+    display: contents;
+  }
+  #opening-workspace .opening-position {
+    order: -6;
+    margin: 0;
+  }
+  #opening-board {
+    order: -5;
+  }
+  #opening-workspace .opening-actions {
+    order: -4;
+    margin-top: 0;
+  }
+  #opening-workspace .opening-guidance {
+    order: -3;
+  }
+  #opening-workspace .assist-toolbar {
+    margin: 0;
+    order: -1;
+  }
+  #opening-workspace .opening-score {
+    order: 0;
+  }
+  #opening-workspace .opening-history {
+    order: 1;
+  }
+  .opening-coach .opening-guidance {
+    padding: 5px 14px 14px;
+  }
+  #opening-prompt {
+    min-height: 0;
+  }
+  #opening-meter {
+    margin: 0 0 10px;
+  }
+  #opening-cue {
+    font-size: 16px;
+  }
+
+  #opening-workspace .opening-coach h3 {
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+  #opening-meter {
+    margin-bottom: 6px;
+  }
+  #opening-prompt.compact #opening-heading {
+    display: none;
+  }
+  #opening-prompt.compact #opening-cue {
+    font-size: 15px;
+  }
+}
+@media (max-width: 760px) {
+  #puzzles .player-strip {
+    gap: 6px;
+  }
+  #training-openings {
+    padding: 5px;
+    font-size: 13px;
+  }
+  .opening-tools {
+    grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) minmax(
+        0,
+        1fr
+      );
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  #opening-select {
+    grid-column: 2 / -1;
+  }
+  .opening-tabs {
+    grid-column: span 2;
+  }
+  #openings .opening-tools > :first-child {
+    min-width: 90px;
+  }
+  #openings .opening-tools :is(button, select) {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  .opening-tabs {
+    padding: 2px;
+  }
+  #opening-workspace {
+    gap: 5px;
+  }
+  .opening-coach .panel {
+    padding-inline: 12px;
+  }
+}
+
+#openings .opening-actions[hidden] {
+  display: none;
+}
+#opening-controls:has(#opening-show:disabled) #opening-show {
+  opacity: 0.65;
+}
+#opening-results span {
+  min-width: 0;
+}
+#opening-save {
+  color: var(--gold);
+}
+@media (max-height: 750px) and (max-width: 760px) {
+  #opening-board {
+    max-width: min(100%, max(256px, calc(100dvh - 474px)));
+    margin: auto;
+  }
+}
+
+#opening-log button {
+  background: transparent;
+  display: block;
+  width: 100%;
+  padding: 0;
+  color: var(--ink);
+  border: 1px solid transparent;
+}
+#opening-log button:hover,
+#opening-log button[aria-current] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+#opening-log button.helped {
+  border-bottom-color: var(--gold);
+}
+#review-practice-opening {
+  width: 100%;
+  margin-top: 8px;
+  color: var(--accent);
+  min-height: 44px;
+}
+#opening-game {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+#games.perspective-active #review-practice-opening {
+  display: none;
+}

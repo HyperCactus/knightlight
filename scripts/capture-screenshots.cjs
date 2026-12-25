@@ -58,10 +58,39 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       await page.screenshot({ path: path.join(output, name + '.png') });
       console.log('Captured', name);
     }
+    await page.waitForFunction(() => insightState.selected && document.querySelectorAll('#phase-cards button').length === 3);
     await shot('overview');
     await page.locator('[data-page="puzzles"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('#puzzle-board .square').length === 64);
+    await page.waitForFunction(() => activeDrill && !drillLoading && canInteract('puzzle') &&
+      document.querySelectorAll('#puzzle-board .square').length === 64);
     await shot('training');
+    await page.locator('#training-openings').click();
+    await page.waitForFunction(() => openingSession?.phase === 'move');
+    await page.locator('#opening-white').click();
+    await page.selectOption('#opening-select', 'italian');
+    for (const [i, uci] of ['e2e4', 'g1f3', 'f1c4', 'c2c3', 'd2d3'].entries()) {
+      await page.waitForFunction(ply => openingSession?.line.id === 'italian' &&
+        openingSession.ply === ply && canInteract('opening'), 2 * i);
+      for (const square of [uci.slice(0, 2), uci.slice(2)])
+        await page.locator(`#opening-board [data-square="${square}"]`).click();
+    }
+    await page.locator('#opening-log button[data-ply="4"]').click();
+    await page.locator('#opening-board .pressure-arrow[data-to="f7"]').waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot('openings');
+    await page.locator('#opening-back').click();
+    // Pick a repeatable diagram that includes mate, stalemate and longer wins.
+    await page.route('**/api/endgames', route => route.continue({
+      postData: JSON.stringify({ ...route.request().postDataJSON(), level: 'quick',
+        fen: '7k/8/6K1/8/8/8/8/5Q2 w - - 0 1' }),
+    }), { times: 1 });
+    await page.locator('#endgame-level').evaluate(el => { el.value = 'quick'; });
+    await page.locator('#training-endgames').click();
+    await page.waitForFunction(() => canInteract('endgame'));
+    await page.locator('#endgame-map').click();
+    await page.locator('#endgame-board [data-square="f1"]').click();
+    await page.locator('#endgame-board [data-square="f7"]').hover();
+    await shot('endgames');
     await page.locator('[data-page="play"]').click();
     await page.locator('#play-board [data-square="e2"]').click();
     await page.locator('#play-board [data-square="e4"]').click();
@@ -74,6 +103,19 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(650);
     await page.locator('#game-board').evaluate(board => board.scrollIntoView({ block: 'center' }));
     await shot('review');
+    // Compare the game's 9...b5 with a different defence from that position.
+    await page.evaluate(() => seekReview(17, { context: false, explain: false }));
+    await page.locator('#review-explore').click();
+    await page.waitForFunction(() => canInteract('game'));
+    await page.locator('#explore-best').click();
+    await page.waitForFunction(() => exploration?.frames[1]?.record);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot('explore');
+    await page.locator('[data-page="settings"]').click();
+    await page.locator('#chess-sync').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => syncConnection && !syncBusy);
+    await page.locator('#chess-sync').screenshot({ path: path.join(output, 'chesscom.png'), animations: 'disabled' });
+    console.log('Captured chesscom');
     assert.deepEqual(errors, []);
     console.log('PASS: real app screenshots; verified muted Chromium; disposable example library only');
     await context.close();

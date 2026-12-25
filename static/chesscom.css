@@ -1,0 +1,145 @@
+.chess-sync {
+  margin: 20px 0;
+  padding: 20px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface2) 65%, var(--surface));
+  border: 1px solid var(--line);
+  scroll-margin-block: 24px 100px;
+}
+.sync-heading,
+.sync-actions,
+.sync-entry,
+.sync-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sync-heading {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.sync-heading h4 {
+  font:
+    400 24px "DM Serif Display",
+    serif;
+  margin: 0;
+}
+#sync-badge {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.connected #sync-badge {
+  color: var(--accent);
+}
+.chess-sync p,
+.chess-sync small {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  display: block;
+  margin: 4px 0;
+}
+.chess-sync label {
+  font-size: 15px;
+  font-weight: 600;
+}
+#sync-form > label {
+  display: block;
+  margin: 16px 0 6px;
+}
+#sync-name {
+  min-width: 0;
+  flex: 1;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--faint);
+  padding: 10px 12px;
+  font:
+    16px "DM Sans",
+    sans-serif;
+  border-radius: 8px;
+  height: 46px;
+}
+#sync-name::placeholder {
+  color: var(--muted);
+}
+#sync-username {
+  overflow-wrap: anywhere;
+  font-size: 19px;
+}
+.sync-option {
+  margin-top: 14px;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+  align-items: flex-start;
+  cursor: pointer;
+}
+.sync-option small {
+  font-weight: 400;
+  margin-bottom: 0;
+}
+#sync-auto {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sync-actions {
+  margin-top: 14px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#sync-disconnect {
+  margin-left: auto;
+}
+#sync-message:not(:empty) {
+  margin-top: 14px;
+  color: var(--accent);
+  font-weight: 600;
+}
+#sync-message.failed {
+  color: var(--gold);
+}
+#sync-privacy {
+  margin-top: 12px;
+  font-size: 13px;
+}
+#library-chesscom {
+  color: var(--accent);
+}
+@media (max-width: 1150px) and (min-width: 761px) {
+  .review-tools .library-toolbar > :is(a.download-link, button) {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 620px) {
+  .chess-sync {
+    padding: 14px;
+  }
+  .sync-entry {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  #sync-name {
+    flex: auto;
+    width: 100%;
+  }
+  .sync-actions > * {
+    width: 100%;
+  }
+}
+@media (max-width: 480px) {
+  .review-tools .library-toolbar {
+    gap: 4px;
+  }
+  .review-tools .library-toolbar > :is(a.download-link, button) {
+    padding: 5px 3px;
+    line-height: 1.15;
+    min-width: 0;
+  }
+}

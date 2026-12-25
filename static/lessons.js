@@ -15,7 +15,8 @@ function returnToBoard(name) {
     typeof opponentChallenge !== "undefined" &&
     opponentChallenge
   ) {
-    finishPerspective(true);
+    if (opponentChallenge.item.featured && visualLesson) stopSpeech();
+    else finishPerspective(true);
     return;
   }
   if (visualLesson?.name === name) dismissedLessons.add(visualLesson.record);
@@ -25,7 +26,8 @@ function returnToBoard(name) {
   stopSpeech();
   if (name === "play" && coachPreview) $("#coach-resume").click();
   if (name === "puzzle" && puzzlePreview) $("#puzzle-return").click();
-  if (name === "game") renderReview({ narrate: false });
+  if (name === "game" && !(typeof exploration !== "undefined" && exploration))
+    renderReview({ narrate: false });
   boards[name].selected = null;
   renderBoard(name);
 }
@@ -46,10 +48,15 @@ function hybridWords(fact) {
   }
   if (fact.theme === "Pins")
     return `This ${pieceNames[map[fact.squares?.[0]]?.toLowerCase()] || "piece"} is pinned to its king. It cannot leave the marked line without exposing check.`;
-  if (/Checkmate/.test(fact.title))
-    return "This is checkmate. The king is attacked, and there is no escape, capture, or block.";
-  if (/forcing check/i.test(fact.title))
-    return "The king is in check, so this threat takes priority over any other plan.";
+  if (/Checkmate/.test(fact.title)) {
+    const support = fact.arrows?.find(a => a.kind === "support");
+    if (support && map[support.from] && map[support.to])
+      return `Checkmate. The ${pieceNames[map[support.from].toLowerCase()]} protects the ${pieceNames[map[support.to].toLowerCase()]}, so the king can’t take it.`;
+    return fact.text.includes("own pieces")
+      ? "Checkmate. The king’s own pieces block its escape."
+      : "Checkmate. There’s no way out for the king.";
+  }
+  if (/forcing check/i.test(fact.title)) return fact.text;
   if (/recapture/i.test(fact.title))
     return `The capture takes a ${fact.text.match(/captures a (\w+)/)?.[1] || "piece"}, but the destination is also attacked.`;
   if (/undefended capture/i.test(fact.title))
@@ -77,6 +84,8 @@ function factContext(fact) {
 }
 function factWords(fact, introduce = true) {
   const detail = hybridWords(fact);
+  if (fact.context === "retry") return detail;
+  if (introduce && fact.introduction && / repositions /.test(fact.text)) return fact.introduction;
   if (!introduce) return detail;
   const lead =
     fact.introduction ||
@@ -101,7 +110,8 @@ function assessment(id, value) {
     element(
       "span",
       "",
-      loss ? `${loss} cp given up` : "Preferred continuation",
+      loss >= 9000 ? (Math.abs(value.after) >= 9000 ? "Mate allowed" : "Mate missed")
+        : loss ? `${(loss / 100).toFixed(2)} change` : "Top choice",
     ),
   );
   const meter = element("div", "quality-meter");
@@ -122,7 +132,7 @@ function assessment(id, value) {
   const balance = element("div", "assessment-balance");
   const score = (v) =>
     Math.abs(v) > 9000
-      ? "Forced mate"
+      ? v > 0 ? "White mates" : "Black mates"
       : (v >= 0 ? "+" : "") + (v / 100).toFixed(1);
   balance.append(
     element("span", "", `Before ${score(value.before)}`),
@@ -140,7 +150,59 @@ function assessment(id, value) {
     ),
   );
 }
+function moveVerdict(record) {
+  const who = record.source === "engine" ? "The engine"
+    : record.source === "bot" ? "The bot"
+    : record.player === false ? "Your opponent" : "You";
+  const name = record.san || pieceNames[placement(record.before)[record.uci.slice(0, 2)]?.toLowerCase()] + " to " + record.uci.slice(2, 4);
+  const move = `${who} played ${name}.`;
+  const side = record.before.split(" ")[1] === "w" ? 1 : -1;
+  const before = side * record.eval_before, after = side * record.eval_after;
+  if (record.loss > 80) {
+    if (before > 9000) return `${move} There was a forced mate here.`;
+    if (after < -9000) return `${move} That lets the other side force checkmate.`;
+    if (before >= 180 && after <= -180) return `${move} The advantage switches sides.`;
+    if (before >= 180 && Math.abs(after) < 80) return `${move} That lets the advantage slip away.`;
+    if (before >= -80 && after < -180) return `${move} That gives the other side the advantage.`;
+    if (after > 250) return `${move} The advantage is still there, but there was a stronger move.`;
+  }
+  return `${move} ${gradeLabels[record.grade] || "Move review"}.`;
+}
+function combinationSteps(record) {
+  const { firstDecision, moves } = record.practiceLine;
+  // Show the tactical relationship first, then play out the consequences
+  // uninterrupted. Neither the engine alternative nor failed guesses belong here.
+  const played = move => move.evidence.filter(f =>
+    factContext(f) === "played" && f.fen === move.after && f.uci === move.uci);
+  const first = played(firstDecision);
+  const idea = first.find(f => /Forks|Pins/.test(f.theme)) || first[0];
+  const payoff = played(record)[0];
+  if (!idea || !payoff) return null;
+  return [
+    { ...visualEvidence(idea), title: "The idea", text: hybridWords(idea) },
+    {
+      ...visualEvidence(payoff), title: "The finish",
+      before: moves[1].before, sequence: moves.slice(1), text: hybridWords(payoff),
+    },
+  ];
+}
+function outlookStep(outlook) {
+  const path = outlook.steps;
+  return {
+    ...visualEvidence(path.at(-1)),
+    title: outlook.title,
+    text: outlook.text,
+    context: "outlook",
+    before: path[0].before,
+    sequence: path,
+  };
+}
 function lessonPlan(record) {
+  if (record.previewOutlook) return [outlookStep(record.previewOutlook)];
+  if (record.practiceLine) {
+    const steps = combinationSteps(record);
+    if (steps) return steps;
+  }
   const steps = [];
   if (record.uci && record.after) {
     const quality = {
@@ -154,7 +216,7 @@ function lessonPlan(record) {
       fen: record.after,
       squares: [record.uci.slice(0, 2), record.uci.slice(2, 4)],
       arrows: [],
-      text: `${record.player === false ? "Your opponent played" : "You played"} ${record.san || (pieceNames[placement(record.before)[record.uci.slice(0, 2)]?.toLowerCase()] || "a piece") + " to " + record.uci.slice(2, 4)}. ${gradeLabels[record.grade] || "Move review"}.`,
+      text: moveVerdict(record),
       before: record.before,
       uci: record.uci,
       quality,
@@ -216,6 +278,7 @@ function lessonPlan(record) {
           alternative: "Alternative move",
           played: "Played move",
           suggestion: "Suggested continuation",
+          retry: "What happens next",
         }[context] +
         " · " +
         fact.title.split(" · ").at(-1),
@@ -229,17 +292,7 @@ function lessonPlan(record) {
         text: follow.text,
       });
     }
-    if (fact.outlook?.steps?.length) {
-      const path = fact.outlook.steps;
-      steps.push({
-        ...visualEvidence(path.at(-1)),
-        title: fact.outlook.title,
-        text: fact.outlook.text,
-        context: "outlook",
-        before: path[0].before,
-        sequence: path,
-      });
-    }
+    if (fact.outlook?.steps?.length) steps.push(outlookStep(fact.outlook));
   }
   return steps;
 }
@@ -290,7 +343,8 @@ function startVisualLesson(name, record, spoken = true, automatic = false) {
     saved: boardSnapshot(name),
     spoken,
     automatic,
-    returnOnFinish: name === "play" || name === "puzzle",
+    returnOnFinish: name === "play" || name === "puzzle" ||
+      (name === "game" && typeof exploration !== "undefined" && !!exploration),
     paused: false,
   };
   const player = element("div", "lesson-player");
@@ -317,7 +371,7 @@ function startVisualLesson(name, record, spoken = true, automatic = false) {
         ? "Back to game"
         : name === "puzzle"
           ? "Back to practice"
-          : "Back to review",
+          : visualLesson.returnOnFinish ? "Back to line" : "Back to review",
     );
   prev.setAttribute("aria-label", "Previous explanation step");
   next.setAttribute("aria-label", "Next explanation step");
@@ -640,16 +694,17 @@ $("#coach-speak").onclick = () => {
   showCoachFeedback(lastCoach, true);
   startVisualLesson("play", lastCoach, voiceEnabled);
 };
-$("#puzzle-listen").onclick = async () => {
+$("#puzzle-listen").onclick = () => {
   if (!activeDrill || boards.puzzle.busy) return;
-  if (!puzzleSolved && !activeDrill.helped) {
-    await drillHelp(false);
+  // Listening to a prompt or to the refutation should never silently reveal
+  // the solution or change a first-try solve into an assisted one.
+  if (puzzleSolved) {
+    $("#puzzle-board").scrollIntoView({ block: "nearest" });
+    startVisualLesson("puzzle", puzzleLessonRecord, Boolean(voiceEnabled || !puzzleLessonRecord.practiceLine));
   }
-  startVisualLesson(
-    "puzzle",
-    puzzleLessonRecord || { evidence: activeDrill.evidence },
-    true,
-  );
+  else if (retryLesson) startVisualLesson("puzzle", retryLesson, true);
+  else if (boards.puzzle.arrow) startVisualLesson("puzzle", {evidence: activeDrill.evidence}, true);
+  else speakText(hintStep && activeDrill.clue ? activeDrill.clue : puzzleAnnouncement());
 };
 function hidePredictionCard() {
   $("#prediction-card").hidden = true;
@@ -757,7 +812,7 @@ function showReflection(question) {
     element(
       "p",
       "fine",
-      "Recall the rule before moving on. You can revisit the visual explanation above.",
+      "Think back to your first move.",
     ),
   );
   const session = activeDrill.session,
@@ -770,13 +825,15 @@ function showReflection(question) {
         const result = await api(`drills/${session}/reflection`, { answer });
         if (version !== puzzleVersion) return;
         button.classList.add(result.correct ? "correct" : "incorrect");
+        for (const option of card.querySelectorAll(".reflection-option"))
+          if (option.textContent === result.answer) option.classList.add("correct");
         card.append(
           element(
             "p",
             "reflection-feedback",
             (result.correct
               ? "Exactly. "
-              : "Try this rule: " + result.answer + ". ") + result.explanation,
+              : "Answer · " + result.answer + ". ") + result.explanation,
           ),
         );
         const visual = element(
@@ -784,8 +841,10 @@ function showReflection(question) {
           "text-button",
           "See the idea on the board ↗",
         );
-        visual.onclick = () =>
-          startVisualLesson("puzzle", puzzleLessonRecord, false);
+        visual.onclick = () => {
+          $("#puzzle-board").scrollIntoView({ block: "nearest" });
+          startVisualLesson("puzzle", firstDecision || puzzleLessonRecord, false);
+        };
         card.append(visual);
         await refreshPractice(true);
       } catch (e) {

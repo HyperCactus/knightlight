@@ -20,7 +20,7 @@ fn material(p: &Chess, color: Color) -> i32 {
 fn balance(p: &Chess, us: Color) -> i32 {
     material(p, us) - material(p, !us)
 }
-fn reward(before: &Chess, after: &Chess, us: Color) -> &'static str {
+fn reward(before: &Chess, after: &Chess, us: Color) -> String {
     let roles = [
         Role::Pawn,
         Role::Knight,
@@ -45,9 +45,42 @@ fn reward(before: &Chess, after: &Chess, us: Color) -> &'static str {
         [0, 0, 1, 0, 0] => "wins the bishop",
         [0, 0, 0, 1, 0] => "wins the rook",
         [0, 0, 0, 0, 1] => "wins the queen",
-        [0, -1, 0, 1, 0] | [0, 0, -1, 1, 0] => "wins the exchange: a rook for a minor piece",
-        _ => "comes out ahead in material",
+        [0, -1, 0, 1, 0] | [0, 0, -1, 1, 0] => "wins a rook for a minor piece",
+        _ => {
+            // Cancel matching pieces first. Describe the net trade over the
+            // whole line, including any compensation for sacrificed material.
+            let list = |sign| {
+                let mut items: Vec<_> = roles
+                    .iter()
+                    .zip(&delta)
+                    .rev()
+                    .filter_map(|(&role, &n)| {
+                        let count: i32 = n * sign;
+                        let name = tactics::name(role);
+                        match count {
+                            1 => Some(format!("a {name}")),
+                            2.. => Some(format!("{count} {name}s")),
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                let last = items.pop()?;
+                Some(if items.is_empty() {
+                    last
+                } else {
+                    format!("{} and {last}", items.join(", "))
+                })
+            };
+            let Some(gain) = list(1) else {
+                return "keeps the material balance".into();
+            };
+            return match list(-1) {
+                Some(cost) => format!("gets {gain} for {cost}"),
+                None => format!("wins {gain}"),
+            };
+        }
     }
+    .into()
 }
 fn developed(p: &Chess, us: Color) -> usize {
     let home = if us == Color::White { 0 } else { 7 };
@@ -88,6 +121,105 @@ fn add_arrow(f: &mut tactics::Evidence, from: Square, to: Square, kind: &str) {
         to: to.to_string(),
         kind: kind.into(),
     });
+}
+
+/// Explain a defender only when it can actually take back after the capture.
+/// A geometric attack map would also include pinned pieces and unsafe kings.
+fn explain_defence(
+    before: &Chess,
+    after: &Chess,
+    moved: shakmaty::Move,
+    fact: &mut tactics::Evidence,
+) -> bool {
+    use shakmaty::uci::UciMove;
+    if moved.is_capture() || moved.is_castle() || after.is_check() {
+        return false;
+    }
+    let b = after.board();
+    let to = moved.to();
+    let from = moved.from().unwrap();
+    let newly_guarded =
+        b.attacks_from(to) & b.by_color(before.turn()) & !before.board().attacks_from(from);
+    let protected_landing = fact.arrows.is_empty();
+    if newly_guarded.is_empty() && !protected_landing {
+        return false;
+    }
+    let mut best = None;
+    for attack in after.legal_moves() {
+        let target = attack.to();
+        if attack.is_en_passant() {
+            return false;
+        }
+        if !attack.is_capture() || !(newly_guarded.contains(target) || target == to) {
+            continue;
+        }
+        if attack.is_promotion() {
+            return false;
+        }
+        let uci = UciMove::from_standard(attack).to_string();
+        let Some(trade) = exchange::after_move(after, &uci) else {
+            continue;
+        };
+        if trade.net > 50 {
+            // Don't describe a piece as safe if a different capture still wins it.
+            return false;
+        }
+        let Some(reply) = trade.line.first().and_then(|u| u.parse::<UciMove>().ok()) else {
+            continue;
+        };
+        let Some(guard) = trade
+            .replies
+            .iter()
+            .find(|r| UciMove::from_standard(**r) == reply)
+        else {
+            continue;
+        };
+        let guard_square = guard.from().unwrap();
+        if target == to {
+            // Don't explain ordinary equal exchanges as a reason for moving.
+            if !protected_landing || trade.net >= -50 {
+                continue;
+            }
+        } else if guard_square != to
+            || before
+                .clone()
+                .swap_turn()
+                .ok()
+                .and_then(|p| exchange::after_move(&p, &uci))
+                .is_none_or(|e| e.net <= 50)
+        {
+            continue;
+        }
+        let value = exchange::value(attack.capture().unwrap());
+        if best.is_none_or(|(v, _, _)| value > v) {
+            best = Some((value, attack, *guard));
+        }
+    }
+    let Some((_, attack, guard)) = best else {
+        return false;
+    };
+    let target = attack.to();
+    let defender = guard.from().unwrap();
+    let enemy = attack.from().unwrap();
+    let piece = tactics::name(attack.capture().unwrap());
+    let attacker = tactics::name(attack.role());
+    let helper = tactics::name(guard.role());
+    let reason = if target == to {
+        format!("The {piece} on {target} has backup. If the {attacker} takes it, the {helper} on {defender} takes back.")
+    } else {
+        format!("The {helper} now protects the {piece} on {target}. If the {attacker} on {enemy} takes it, the {helper} can take back.")
+    };
+    set_text(fact, "Protect the target", reason, "Defense");
+    fact.spoken_text = Some(if helper == piece {
+        format!("If the {attacker} takes this {piece}, the other {helper} can take back.")
+    } else {
+        format!("The {helper} protects the {piece}. If the {attacker} takes it, the {helper} can take back.")
+    });
+    fact.arrows.clear();
+    fact.squares.clear();
+    add_arrow(fact, enemy, target, "pressure");
+    add_arrow(fact, defender, target, "support");
+    true
 }
 
 /// Improve quiet-move descriptions with a concrete reason visible on this board.
@@ -161,6 +293,9 @@ fn purpose(before: &Chess, uci: &str, fact: &mut tactics::Evidence) {
     }
     // A direct attack on a piece is more relevant than a generic positional benefit.
     if new_attack.is_some() {
+        return;
+    }
+    if explain_defence(before, &after, m, fact) {
         return;
     }
     if m.role() == Role::King && b.occupied().count() <= 12 {
@@ -242,7 +377,18 @@ fn purpose(before: &Chess, uci: &str, fact: &mut tactics::Evidence) {
             let new_scope =
                 b.attacks_from(bishop) & !b.by_color(us) & !before.board().attacks_from(bishop);
             if new_scope.count() >= 2 {
-                set_text(fact, "Free the bishop", format!("Moving this pawn opens the bishop's diagonal from {bishop}, giving it more room to develop or join the attack."), "Piece activity");
+                set_text(
+                    fact,
+                    "Free the bishop",
+                    format!(
+                        "The pawn clears the bishop's diagonal from {bishop} to {}.",
+                        new_scope
+                            .into_iter()
+                            .max_by_key(|s| s.distance(bishop))
+                            .unwrap()
+                    ),
+                    "Piece activity",
+                );
                 fact.arrows.clear();
                 fact.squares = vec![to.to_string()];
                 for target in new_scope {
@@ -327,12 +473,24 @@ pub fn enrich(facts: &mut [tactics::Evidence], before: &Chess, line: &[training:
             let first_gain = exchange::after_move(before, &first.uci)
                 .map_or_else(|| balance(&positions[0], us) - initial, |e| e.net);
             if gain > first_gain + 50 || first_gain < 0 {
-                let reward = reward(before, end, us);
-                result = Some((
-                    i,
-                    "The payoff",
-                    format!("In this line, the follow-up {reward}."),
-                ));
+                let gain_text = reward(before, end, us);
+                let mut prior = positions[i - 1].clone();
+                let last = training::play(&mut prior, &line[i].uci).unwrap();
+                let text = if prior.turn() != us
+                    && last.is_capture()
+                    && !last.is_promotion()
+                    && gain_text == reward(&positions[i - 1], end, us)
+                {
+                    format!(
+                        "In this line the {} on {} {gain_text}.",
+                        tactics::name(last.role()),
+                        last.to()
+                    )
+                } else {
+                    let side = if us == Color::White { "White" } else { "Black" };
+                    format!("By the end of this line, {side} {gain_text}.")
+                };
+                result = Some((i, "The payoff", text));
                 break;
             }
         }
@@ -354,7 +512,7 @@ pub fn enrich(facts: &mut [tactics::Evidence], before: &Chess, line: &[training:
                 let text = if initial >= 180 && balance(end, us) >= initial - 50 {
                     "The queens come off while the material advantage stays intact, making the remaining position easier to convert."
                 } else {
-                    "The queens come off in this line. Both kings face fewer attacking threats, and the remaining pieces take over."
+                    "This line trades queens, taking the most powerful attacker off each side."
                 };
                 result = Some((i, "After the queen trade", text.into()));
                 break;
@@ -429,6 +587,20 @@ mod tests {
         facts
     }
     #[test]
+    fn a_material_summary_counts_compensation_across_the_whole_line() {
+        let start = position("7k/8/4n3/4p3/3P4/8/8/K7 w - - 0 1").unwrap();
+        let end = position("7k/8/8/4p3/8/8/8/K7 w - - 0 2").unwrap();
+        let both = position("7k/8/8/8/3P4/8/8/K7 w - - 0 2").unwrap();
+        assert_eq!(
+            reward(&start, &end, Color::White),
+            "gets a knight for a pawn"
+        );
+        assert_eq!(
+            reward(&start, &both, Color::White),
+            "wins a knight and a pawn"
+        );
+    }
+    #[test]
     fn pawn_move_explains_and_highlights_the_diagonal_it_opens() {
         let facts = explain(&fen(&Chess::default()), &["e2e4"]);
         assert!(facts[0].text.contains("bishop's diagonal"));
@@ -469,6 +641,41 @@ mod tests {
         assert_eq!(facts[0].theme, "Defense");
         assert!(facts[0].text.contains("queen on d4"));
         assert!(facts[0].squares.contains(&"d4".to_string()));
+    }
+    #[test]
+    fn a_quiet_defence_marks_the_real_attacker_and_recapturing_piece() {
+        let facts = explain("6k1/4q3/8/8/4B3/8/8/1N4K1 w - - 0 12", &["b1c3"]);
+        let fact = &facts[0];
+        assert!(
+            fact.text.contains("knight now protects the bishop on e4"),
+            "{}",
+            fact.text
+        );
+        assert!(fact
+            .arrows
+            .iter()
+            .any(|a| a.from == "c3" && a.to == "e4" && a.kind == "support"));
+        assert!(fact
+            .arrows
+            .iter()
+            .any(|a| a.from == "e7" && a.to == "e4" && a.kind == "pressure"));
+    }
+    #[test]
+    fn an_attacked_pawn_needs_a_real_recapture_to_be_called_protected() {
+        let opera = explain(
+            "rn2kb1r/pp2qppp/2p2n2/4p1B1/2B1P3/1QN5/PPP2PPP/R3K2R b KQkq - 1 9",
+            &["b7b6"],
+        );
+        let guard = &opera[0];
+        assert!(
+            guard.text.contains("pawn on a7 takes back"),
+            "{}",
+            guard.text
+        );
+        assert!(guard.arrows.iter().any(|a| a.from == "b3" && a.to == "b6"));
+        let pinned = explain("k7/pp6/8/8/8/1Q6/8/R5K1 b - - 0 12", &["b7b6"]);
+        assert!(!pinned[0].arrows.iter().any(|a| a.kind == "support"));
+        assert!(!pinned[0].text.contains("takes back"));
     }
     #[test]
     fn rook_file_and_passed_pawn_have_specific_plans() {

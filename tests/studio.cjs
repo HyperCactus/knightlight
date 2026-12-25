@@ -223,6 +223,14 @@ async function post(route, body) {
     assert(
       (await page.locator("#coach-explanation").textContent()).length > 70,
     );
+    const recap = await page.evaluate(() => ({
+      move: playedMoves[1],
+      text: $("#coach-explanation").textContent,
+      button: $("#coach-best").textContent,
+      same: lastCoach.best === lastCoach.uci,
+    }));
+    assert(recap.text.includes(recap.move.slice(0, 2)) && recap.text.includes(recap.move.slice(2)));
+    assert.equal(recap.button === "Revisit my move", recap.same);
     await page.locator("#coach-best").click();
     assert.equal(await page.locator("#play-board .board-arrow").count(), 1);
     assert.equal(await page.locator("#new-game").isDisabled(), true);

@@ -1,0 +1,334 @@
+/* Keep the trainer links on the existing board header row. */
+#training-endgames,
+#review-practice-endgame {
+  color: var(--accent);
+  min-height: 42px;
+  padding-inline: 12px;
+  flex: none;
+}
+#review-practice-endgame {
+  width: 100%;
+  margin-top: 8px;
+}
+#games.perspective-active #review-practice-endgame {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .study-paths:not(:has(#overview-missed:not([hidden]))) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .study-paths:has(#overview-missed:not([hidden])) #overview-due {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 760px) {
+  #training-endgames {
+    font-size: 13px;
+    padding: 5px;
+  }
+  #puzzles .player-strip {
+    gap: 5px;
+  }
+}
+@media (max-width: 560px) {
+  #puzzles .player-strip > div {
+    display: none;
+  }
+  #puzzles #training-openings,
+  #puzzles #training-endgames {
+    flex: 1;
+    margin: 0;
+    min-width: 0;
+    padding-inline: 3px;
+  }
+  #puzzles .player-strip {
+    padding-right: 105px;
+  }
+}
+.endgame-tools {
+  display: grid;
+  grid-template-columns: auto minmax(176px, 1.5fr) minmax(138px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#endgames button:not(.square),
+#endgames select {
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+#endgames select {
+  max-width: none;
+  min-width: 0;
+  width: 100%;
+  padding-block: 10px;
+}
+#endgame-workspace {
+  align-items: start;
+}
+#endgames :is(.opening-actions, #endgame-key, #endgame-workspace)[hidden],
+#endgames .board-note {
+  display: none;
+}
+#endgame-turn {
+  font-size: 16px;
+}
+#endgame-last,
+#endgame-attempt {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 14px;
+}
+#endgame-map[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+#endgames .assist-toolbar {
+  margin-top: 12px;
+}
+.endgame-coach {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.endgame-coach .panel {
+  margin: 0;
+  padding: 18px 22px;
+  min-width: 0;
+}
+.endgame-coach .endgame-advice {
+  padding-top: 9px;
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+.endgame-advice .eyebrow {
+  color: var(--accent);
+}
+#endgame-heading {
+  font-size: clamp(24px, 2.1vw, 32px);
+  margin: 8px 0;
+}
+#endgame-cue {
+  font-size: 18px;
+  color: var(--ink);
+  line-height: 1.5;
+  margin: 0;
+}
+#endgame-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 14px;
+  margin-top: 12px;
+}
+#endgame-key i,
+#endgame-board .square[data-map-grade]::after {
+  width: 1.55em;
+  height: 1.55em;
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+  color: white;
+  font: bold 14px/1 system-ui;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0005;
+  vertical-align: middle;
+}
+#endgame-board .square[data-map-grade]::after {
+  width: 46%;
+  height: 46%;
+  font-size: clamp(13px, 1.6vw, 21px);
+  z-index: 3;
+}
+#endgame-board .square.capture[data-map-grade]::after {
+  right: 4%;
+  top: 5%;
+}
+#endgame-board .square[data-map-grade="fast"]::after,
+#endgame-key .mark-fast {
+  content: "★";
+  background: #20613d;
+}
+#endgame-board .square[data-map-grade="win"]::after,
+#endgame-key .mark-win {
+  content: "✓";
+  background: #155e87;
+}
+#endgame-board .square[data-map-grade="slip"]::after,
+#endgame-key .mark-slip {
+  content: "×";
+  background: #a33533;
+}
+#endgame-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  padding: 14px 0;
+  margin-top: 12px;
+  text-align: center;
+}
+#endgame-stats > div + div {
+  border-left: 1px solid var(--line);
+}
+#endgame-stats b,
+#endgame-stats small {
+  display: block;
+}
+#endgame-stats b {
+  font-size: 28px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+#endgame-left {
+  color: var(--accent);
+}
+#endgame-stats small {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+#endgame-note {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 14px 0;
+}
+#endgame-log {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 105px;
+  overflow: auto;
+}
+#endgame-log:not(:empty) {
+  margin-top: 12px;
+}
+#endgame-log span {
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 14px;
+  background: var(--surface2);
+  font-variant-numeric: tabular-nums;
+}
+#endgame-log span:not([data-grade="win"]) {
+  color: var(--accent);
+}
+#endgame-log
+  span:is([data-grade="draw"], [data-grade="lost"], [data-grade="repeat"]) {
+  color: var(--gold);
+}
+.endgame-route .opening-row:has(> #endgame-new[hidden]) {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .endgame-tools {
+    max-width: 660px;
+    margin-inline: auto;
+  }
+  #endgame-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  #endgame-workspace :is(.board-column, .endgame-coach) {
+    display: contents;
+  }
+  #endgame-workspace .opening-position {
+    order: -5;
+    margin: 0;
+  }
+  #endgame-board {
+    order: -4;
+  }
+  #endgame-workspace .opening-actions {
+    order: -3;
+    margin: 0;
+  }
+  .endgame-coach .endgame-advice {
+    order: -2;
+    padding: 4px 14px 13px;
+  }
+  #endgame-workspace .assist-toolbar {
+    order: -1;
+    margin: 0;
+  }
+  #endgame-heading {
+    font-size: 21px;
+    margin: 0 0 3px;
+  }
+  #endgame-cue {
+    font-size: 15px;
+    line-height: 1.4;
+  }
+}
+@media (max-width: 760px) {
+  .endgame-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  #endgames .endgame-tools :is(button, select) {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  #endgames .opening-actions button {
+    padding-inline: 3px;
+  }
+  #endgame-workspace {
+    gap: 5px;
+  }
+  .endgame-coach .panel {
+    padding-inline: 12px;
+  }
+  #endgame-level {
+    height: 100%;
+  }
+  #endgame-board {
+    max-width: min(100%, max(252px, calc(100dvh - 440px)));
+    margin: auto;
+  }
+  #endgame-key {
+    gap: 8px;
+    margin-top: 7px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .endgame-tools .opening-tabs {
+    grid-column: auto;
+  }
+  #endgames #endgame-level {
+    height: 44px;
+  }
+  .endgame-advice {
+    position: relative;
+  }
+  .endgame-advice:has(#endgame-key:not([hidden])) #endgame-label {
+    display: none;
+  }
+  .endgame-advice:has(#endgame-key:not([hidden])) #endgame-listen {
+    position: absolute;
+    top: 0;
+    right: 8px;
+  }
+  .endgame-advice:has(#endgame-key:not([hidden])) #endgame-heading {
+    margin-right: 78px;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    font-size: 18px;
+  }
+}
+@media (min-width: 1001px) {
+  #endgame-note {
+    min-height: 4.5em;
+  }
+  .endgame-advice:has(#endgame-key:not([hidden])) #endgame-cue {
+    min-height: 3em;
+  }
+}

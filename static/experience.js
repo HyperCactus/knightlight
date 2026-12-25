@@ -31,7 +31,16 @@ const voiceClips = new Map();
 function voiceClip(text, alive = () => true, speculative = false, voice = preferences.voiceName) {
   text = text.trim().replace(/\s+/g, " ");
   const key = voice + ":" + text;
-  if (voiceClips.has(key)) return voiceClips.get(key);
+  const cached = voiceClips.get(key);
+  if (cached) {
+    if (speculative) return cached;
+    // A click can overtake a background request for the same sentence.
+    // If the background job yielded, retry as foreground speech.
+    return cached.catch(error => {
+      if (!alive() || (!error.busy && error.name !== "AbortError")) throw error;
+      return voiceClip(text, alive, false, voice);
+    });
+  }
   const result = (async () => {
     for (let i = 0; i < 100; i++) {
       if (!alive()) throw new DOMException("Explanation changed", "AbortError");
@@ -42,17 +51,17 @@ function voiceClip(text, alive = () => true, speculative = false, voice = prefer
       });
       const data = await response.json();
       if (response.ok) return data;
-      if (
-        speculative || response.status !== 503 ||
-        !/still speaking/i.test(data.error?.message || "")
-      )
-        throw Error(data.error?.message || "Local voice unavailable");
+      const error = Error(data.error?.message || "Local voice unavailable");
+      error.busy = response.status === 503 && /still speaking/i.test(error.message);
+      if (speculative || !error.busy) throw error;
       await delay(60);
     }
     throw Error("Voice is busy. Your visual explanation is still available.");
   })();
   voiceClips.set(key, result);
-  result.catch(() => voiceClips.delete(key));
+  result.catch(() => {
+    if (voiceClips.get(key) === result) voiceClips.delete(key);
+  });
   if (voiceClips.size > 128) voiceClips.delete(voiceClips.keys().next().value);
   return result;
 }
@@ -95,9 +104,12 @@ function prefetchSpeech(text, alive = () => true) {
   // Speculation never waits in the inference queue. Briefly retry from the
   // browser when busy, yielding to requested speech on every attempt.
   const pending = (async () => {
-    for (let i = 0; i < 12 && voiceEnabled && preferences.voiceName === voice && alive(); i++) {
+    for (let i = 0; i < 16 && voiceEnabled && preferences.voiceName === voice && alive(); i++) {
       try { return await voiceClip(first, alive, true, voice); }
-      catch { await delay(150); }
+      catch (error) {
+        if (!error.busy) return null;
+        await delay(Math.min(500, 100 + 50 * i));
+      }
     }
     return null;
   })();
@@ -113,13 +125,25 @@ async function coachAudio(text, alive = () => true) {
   const audio = new Audio(first.url);
   let index = 0, next = null, switching = null, paused = false;
   const nativePlay = audio.play.bind(audio), nativePause = audio.pause.bind(audio);
+  // A pause while the file is buffering rejects the pending play() promise.
+  // Track the specific request so a quick resume cannot turn an intentional
+  // pause into a media failure and discard the current diagram.
+  let pauses = 0;
+  async function playClip() {
+    const started = pauses;
+    try {
+      await nativePlay();
+    } catch (error) {
+      if (error.name !== "AbortError" || pauses === started) throw error;
+    }
+  }
   audio.coachHasMore = parts.length > 1;
   audio.play = async () => {
     paused = false;
     if (switching) await switching;
-    if (alive() && !paused) return nativePlay();
+    if (alive() && !paused) return playClip();
   };
-  audio.pause = () => { paused = true; nativePause(); };
+  audio.pause = () => { pauses++; paused = true; nativePause(); };
   const prepareNext = () => {
     if (!next && index + 1 < parts.length && alive()) {
       next = voiceClip(parts[index + 1], alive, false, voice);
@@ -140,7 +164,7 @@ async function coachAudio(text, alive = () => true) {
         audio.src = result.url;
         audio.coachHasMore = index + 1 < parts.length;
         audio.load();
-        if (!paused) await nativePlay();
+        if (!paused) await playClip();
       } catch (error) {
         if (alive()) {
           audio.coachHasMore = false;
@@ -152,9 +176,14 @@ async function coachAudio(text, alive = () => true) {
   return audio;
 }
 function puzzleAnnouncement() {
-  return puzzleSolved
-    ? "Well played. Recall the idea, then continue when you’re ready."
-    : `Your move. ${activeDrill.objective}. Take a moment to look for checks, captures, and threats.`;
+  if (puzzleSolved) return "Well played. Can you remember the idea?";
+  const side = boards.puzzle.turn === "black" ? "Black" : "White";
+  if (puzzleTest) return `${side} to move.`;
+  if (boards.puzzle.check) return "You’re in check. Find your best way out.";
+  if (activeDrill.objective === "Find checkmate") return `${side} to move. Can you finish in one?`;
+  if (activeDrill.objective === "Keep the mating attack") return "You have a mating attack. Find the first move.";
+  if (trainingReview) return "Try this one from memory. What did you spot last time?";
+  return `${side} to move. ${currentPuzzle.game != null ? "What would you play this time?" : "Find the strongest continuation."}`;
 }
 let lastPuzzleAnnouncement = "";
 function announcePuzzle() {
@@ -378,6 +407,7 @@ $("#dismiss-audio").onclick = () => {
 
 function autoNarrate(name, record) {
   if (!voiceEnabled || document.hidden) return;
+  if (name === "puzzle" && !$("#puzzles").classList.contains("active")) return;
   if (
     dismissedLessons.has(record) ||
     (name === "play" && dismissedCoach === record)
@@ -402,6 +432,8 @@ function autoNarrate(name, record) {
   }
   if (visualLesson && !visualLesson.automatic) return;
   if (!preferences.autoDiagrams) {
+    if (record.practiceLine)
+      return speakText(lessonPlan(record).map(step => step.text).join(" "));
     return speakText(
       record.explanation ||
         (record.evidence || []).map((f) => f.text).join(" "),
@@ -473,18 +505,14 @@ function renderJourney() {
     "--goal-progress",
     Math.min(100, (count / goal) * 100) + "%",
   );
-  $("#goal-title").textContent =
-    count >= goal
-      ? "Today’s goal, complete."
-      : count
-        ? "You’re building momentum."
-        : "Make room for a discovery.";
-  $("#goal-copy").textContent =
-    count >= goal
-      ? "Nicely done. Come back tomorrow to keep the patterns fresh."
-      : `${Math.max(0, goal - count)} more distinct positions for your daily goal. Hints are welcome.`;
+  const left = Math.max(0, goal - count);
+  $("#goal-title").textContent = !left ? "Goal reached!" : count ? "Keep going" : "Today’s goal";
+  $("#goal-copy").textContent = left
+    ? `${left} more ${left === 1 ? "position" : "positions"} to go.`
+    : "Extra practice is optional.";
+  updateDailyShortcut();
   $("#journey-xp").textContent = `${p.today_xp || 0} XP today`;
-  $("#journey-streak").textContent = `${p.streak} day streak`;
+  $("#journey-streak").textContent = p.streak ? `${p.streak} day streak` : "Start a streak";
   $("#side-level").textContent = `Level ${p.level || 1} · ${p.xp || 0} XP`;
   $("#side-xp-fill").style.width = ((p.level_progress || 0) / 150) * 100 + "%";
   $("#side-xp").textContent =

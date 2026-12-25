@@ -1,14 +1,31 @@
 // One completion experience, scoped to the game that actually finished.
 function syncPlayActions() {
+  const choosing = !playedMoves.length && !botBusy && !gameFinished && $("#retry-bot").hidden;
+  $("#choose-side").hidden = !choosing;
+  $("#play-grade").hidden = choosing;
   const newGame = $("#new-game"), takeBack = $("#take-back");
   const review = $("#review-current"), options = $("#game-options > div");
-  const toolbar = review.parentElement;
+  const toolbar = $("#play .play-toolbar");
+  const hint = $("#coach-hint");
+  hint.disabled = Boolean(gameFinished || playTransition || coachPreview || pendingCoachHint ||
+    botBusy || !$("#retry-bot").hidden);
+  const small = stackedPlay.matches && !gameFinished;
+  const anchor = small ? hint : review;
+  if (small) {
+    if (review.parentElement !== options) options.prepend(review);
+    if (hint.parentElement !== toolbar) toolbar.insertBefore(hint, $("#game-options"));
+  } else {
+    if (hint.parentElement !== $("#play .actions")) $("#play .actions").prepend(hint);
+    if (review.parentElement !== toolbar) toolbar.insertBefore(review, $("#game-options"));
+  }
   const mainAction = gameFinished ? newGame : takeBack;
   const secondaryAction = gameFinished ? takeBack : newGame;
-  if (mainAction.parentElement !== toolbar) toolbar.insertBefore(mainAction, review);
+  if (mainAction.parentElement !== toolbar) toolbar.insertBefore(mainAction, anchor);
   if (secondaryAction.parentElement !== options) options.prepend(secondaryAction);
   newGame.classList.toggle("primary", gameFinished);
   newGame.classList.toggle("secondary", !gameFinished);
+  review.disabled = !playedMoves.length || botBusy || Boolean(playTransition || coachPreview);
+  if (typeof syncLiveGameShortcut === "function") syncLiveGameShortcut();
 }
 function closeGameResult() {
   stopSpeech();
@@ -16,11 +33,8 @@ function closeGameResult() {
 }
 function showGameResult(completed) {
   syncPlayActions();
-  const verdict = completed.outcome.startsWith("White wins")
-    ? "win"
-    : completed.outcome.startsWith("Black wins")
-      ? "loss"
-      : "draw";
+  const winner = completed.outcome.match(/^(White|Black) wins/)?.[1].toLowerCase();
+  const verdict = !winner ? "draw" : winner === (boards.play.playerSide || "white") ? "win" : "loss";
   completed.verdict = verdict;
   $("#game-result").dataset.verdict = verdict;
   $("#game-result").hidden = false;
@@ -39,8 +53,7 @@ function showGameResult(completed) {
   }[verdict];
   $("#game-result-copy").textContent =
     completed.outcome
-      .replace(/^White wins/, "You win")
-      .replace(/^Black wins/, "Your opponent wins") + ".";
+      .replace(/^(White|Black) wins/, verdict === "win" ? "You win" : "Your opponent wins") + ".";
   $("#game-result-status").textContent = playedMoves.length
     ? "Saving your game and finding its turning points…"
     : "Play again whenever you’re ready.";
@@ -139,3 +152,19 @@ $("#review-finished").onclick = () => {
   navigate("games");
   replay();
 };
+
+// On stacked layouts keep the side chooser above the board. Use the same
+// controls in both layouts so changing the window width preserves selection.
+const stackedPlay = matchMedia("(max-width: 1000px)");
+function placePlayControls() {
+  const slot = stackedPlay.matches ? "#play .player-strip" : "#play-coach-stage .coach-stage-content";
+  $(slot).prepend($("#choose-side"));
+  const toolbar = $("#play .play-toolbar");
+  // The capture strip moves into the overlay slot on the first render.
+  // Anchor outside that fixed-height slot even after rotating the screen.
+  if (stackedPlay.matches) $("#play .assist-toolbar").before(toolbar);
+  else $("#play .actions").after(toolbar);
+  syncPlayActions();
+}
+stackedPlay.addEventListener("change", placePlayControls);
+placePlayControls();

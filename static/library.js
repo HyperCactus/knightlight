@@ -1,3 +1,4 @@
+$("#review-start-game").onclick = () => navigate("play");
 $("#import-pgn").onclick = () => $("#pgn-files").click();
 $("#pgn-files").onchange = async () => {
   const files = [...$("#pgn-files").files];
@@ -50,7 +51,6 @@ $("#pgn-files").onchange = async () => {
       replayPly = 0;
       currentReview = null;
       navigate("games");
-      replay();
     }
     poll();
   } catch (e) {
@@ -58,7 +58,7 @@ $("#pgn-files").onchange = async () => {
     toast(e.message);
   } finally {
     button.disabled = false;
-    button.textContent = "＋ Import PGN";
+    button.textContent = "Import PGN";
     $("#pgn-files").value = "";
   }
 };

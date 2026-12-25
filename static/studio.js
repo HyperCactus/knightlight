@@ -1,5 +1,6 @@
 // Coaching, learning, voice and review share the Rust analysis services.
 let coachRequestId = 0;
+let pendingCoachHint = null;
 let playedMoves = [],
   undoMoves = 0,
   sessionId = crypto.randomUUID(),
@@ -227,7 +228,10 @@ $("#voice-toggle").onclick = () => {
     coachLessonWhenReady(lastCoach);
   else if ($("#puzzles").classList.contains("active")) announcePuzzle();
 };
-$("#hero-play").onclick = () => navigate("play");
+$("#hero-play").onclick = () => {
+  navigate("play");
+  if (gameFinished) newPractice();
+};
 updateAudioControls();
 function evalBar(prefix, score) {
   const percent = 50 + 45 * Math.tanh(score / 500);
@@ -238,6 +242,17 @@ function evalBar(prefix, score) {
         ? "M+"
         : "M−"
       : (score >= 0 ? "+" : "") + (score / 100).toFixed(1);
+}
+// The board already labels the played move and its grade. Keep standalone
+// explanations intact if they don't have the generated two-sentence lead.
+function moveInsight(record) {
+  const text = record.explanation || "";
+  if (!text.startsWith(record.san + ". ")) return text;
+  const reason = text.slice(record.san.length + 2).replace(
+    /^(?:Best move|Strong move|Excellent move|A good move|A small inaccuracy|A mistake|A blunder)\. /,
+    "",
+  );
+  return record.san.endsWith("#") ? reason.replace(/^Checkmate\. /, "") : reason;
 }
 function setGrade(id, grade) {
   const el = $(id);
@@ -327,11 +342,42 @@ function shouldAutoCoach(record) {
       ["Forks & double attacks", "Pins"].includes(fact.theme),
   );
 }
+// While the coach is quiet, recap the reply that actually appeared on the
+// board. The coach and bot requests can complete in either order.
+function quietTurn(record) {
+  const reply = playedMoves.at(-1);
+  if (playedMoves.at(-2) !== record.uci || boards.play.turn !== (boards.play.playerSide || "white"))
+    return "";
+  const map = placement(record.after);
+  const from = reply.slice(0, 2), to = reply.slice(2, 4);
+  const actor = map[from]?.toLowerCase();
+  if (!actor) return "";
+  const side = boards.play.playerSide === "black" ? "White" : "Black";
+  const victim = map[to]?.toLowerCase();
+  let action;
+  if (actor === "k" && from[0] === "e" && ["c", "g"].includes(to[0])) {
+    action = `castled ${to[0] === "g" ? "kingside" : "queenside"}`;
+  } else if (victim) {
+    action = `took your ${pieceNames[victim]} on ${to} with the ${pieceNames[actor]}`;
+  } else if (actor === "p" && from[0] !== to[0]) {
+    action = `captured your pawn en passant on ${to}`;
+  } else {
+    action = `moved the ${pieceNames[actor]} from ${from} to ${to}`;
+  }
+  if (reply[4]) action += ` and promoted to a ${pieceNames[reply[4]]}`;
+  const cue = boards.play.check
+    ? boards.play.legal.length === 1 ? " You’re in check with only one reply." : " Your king is in check."
+    : playedMoves.length <= 3 ? " Choose Explain this move to see the idea behind your move." : "";
+  return `${side} ${action}.${cue}`;
+}
 function showCoachFeedback(record, requested = false) {
+  $("#coach-best").textContent = record.best === record.uci
+    ? "Revisit my move"
+    : record.loss <= 80 ? "Compare moves" : "Show better move";
   const explain = requested || shouldAutoCoach(record);
   $("#coach-explanation").textContent = explain
     ? record.explanation
-    : "Move graded. Keep playing, or choose Explain this move to explore the idea.";
+    : quietTurn(record);
   evidenceCards("coach-evidence", explain ? record.evidence : [], "play");
 }
 async function requestCoach(before, move) {
@@ -339,7 +385,7 @@ async function requestCoach(before, move) {
     ply = playedMoves.length,
     request = ++coachRequestId;
   lastCoach = null;
-  $("#coach-speak").disabled = true;
+  $("#coach-best").disabled = $("#coach-speak").disabled = true;
   $("#coach-evidence").replaceChildren();
   try {
     const r = await api("coach", { fen: before, uci: move, learn: true });
@@ -358,7 +404,7 @@ async function requestCoach(before, move) {
       setGrade("#play-grade", r.grade);
       message(
         "play",
-        r.san + " · " + gradeLabels[r.grade],
+        "You played " + r.san,
         r.grade === "blunder" || r.grade === "mistake" ? "try-again" : "",
       );
       showCoachFeedback(r);
@@ -387,12 +433,14 @@ async function requestCoach(before, move) {
 }
 $("#coach-best").onclick = () => {
   if (!lastCoach || botBusy || boards.play.busy) return;
+  pendingCoachHint?.abort();
   stopSpeech();
   if (!coachPreview) coachPreview = boardSnapshot("play");
   Object.assign(boards.play, {
     fen: lastCoach.before,
     arrow: lastCoach.best,
     hint: lastCoach.best.slice(0, 2),
+    clueSquares: [],
     selected: null,
     lastMove: null,
     badge: null,
@@ -404,7 +452,9 @@ $("#coach-best").onclick = () => {
   $("#take-back").disabled = true;
   $("#new-game").disabled = true;
   $("#review-current").disabled = true;
-  $("#play-turn").textContent = "Exploring an alternative · game paused";
+  $("#play-turn").textContent = lastCoach.best === lastCoach.uci
+    ? `Your move · ${lastCoach.san} · game paused`
+    : `You played ${lastCoach.san} · Compare ${lastCoach.best_san} · game paused`;
 };
 $("#coach-resume").onclick = () => {
   if (!coachPreview) return;
@@ -416,31 +466,39 @@ $("#coach-resume").onclick = () => {
   $("#take-back").disabled = !undoFen;
   $("#new-game").disabled = false;
   $("#review-current").disabled = false;
-  $("#play-turn").textContent = "White to move · You";
+  $("#play-turn").textContent = playerTurnLabel();
 };
-$("#coach-hint").onclick = async () => {
-  if (botBusy || boards.play.busy || gameFinished || coachPreview) return;
+$("#coach-hint").onclick = event => runButtonAction(event.currentTarget, requestCoachHint);
+async function requestCoachHint() {
+  if (botBusy || boards.play.busy || gameFinished || coachPreview || !$("#retry-bot").hidden) return;
   stopSpeech();
-  const current = boards.play.fen;
+  const current = boards.play.fen, session = sessionId;
+  const request = (pendingCoachHint = new AbortController());
   $("#coach-hint").disabled = true;
   try {
-    const r = await api("coach", { fen: current });
-    if (current !== boards.play.fen) return;
+    const r = await api("coach", { fen: current }, request.signal);
+    if (request.signal.aborted || current !== boards.play.fen || session !== sessionId ||
+        gameFinished || playTransition || botBusy || coachPreview || visualLesson) return;
     boards.play.hint = r.best.slice(0, 2);
     boards.play.arrow = r.best;
+    boards.play.clueSquares = r.evidence?.[0]?.squares || [];
     renderBoard("play");
-    $("#coach-explanation").textContent =
-      "Consider " +
-      r.best_san +
-      ". " +
-      r.explanation.split(". ").slice(2).join(". ");
-    if (voiceEnabled) speakText($("#coach-explanation").textContent);
+    // A hint describes an unplayed move. Use the engine's evidence, since
+    // slicing the review transcript can drop its entire tactical explanation.
+    const fact = r.evidence?.[0];
+    const reason = [fact?.text, fact?.outlook?.text].filter(Boolean).join(" ");
+    $("#coach-explanation").textContent = ["Consider " + r.best_san + ".", reason].filter(Boolean).join(" ");
+    if (voiceEnabled) {
+      const piece = pieceNames[placement(current)[boards.play.hint].toLowerCase()];
+      speakText(`Follow the arrow with your ${piece}. ${reason}`.trim());
+    }
   } catch (e) {
-    toast(e.message);
+    if (!request.signal.aborted) toast(e.message);
   } finally {
-    $("#coach-hint").disabled = false;
+    pendingCoachHint = null;
+    syncPlayActions();
   }
-};
+}
 async function updateOpening() {
   const moves = playedMoves.slice();
   try {
@@ -476,9 +534,12 @@ async function savePractice(analyze = true) {
         ? "1/2-1/2"
         : "*";
   const savingSession = sessionId;
+  const side = boards.play.playerSide || "white";
+  const opponent = "Study bot · " + $("#play-style").value;
   const payload = {
-    white: data?.player || "You",
-    black: "Study bot · " + $("#play-style").value,
+    player_side: side,
+    white: side === "white" ? data?.player || "You" : opponent,
+    black: side === "black" ? data?.player || "You" : opponent,
     result,
     date: new Date(practiceStartedAt || Date.now()).toLocaleDateString("en-CA"),
     played_at: practiceStartedAt || new Date().toISOString(),
@@ -494,6 +555,7 @@ async function savePractice(analyze = true) {
     const r = await api("games", payload);
     const previous = data?.games[r.index];
     if (r.game && data && r.index <= data.games.length) {
+      if (r.player) data.player = r.player;
       data.games[r.index] = r.game;
       data.ready = r.ready;
       data.progress = r.progress;
@@ -543,6 +605,7 @@ function autoSavePractice() {
 // The old session remains intact until a replacement position is ready.
 function beginPlayTransition() {
   if (playTransition || botBusy || boards.play.busy) return null;
+  pendingCoachHint?.abort();
   const transition = { session: sessionId, controls: [] };
   playTransition = transition;
   boards.play.busy = true;
@@ -571,7 +634,7 @@ function endPlayTransition(transition) {
     control.disabled = disabled;
   renderBoard("play");
 }
-async function newPractice() {
+async function newPractice(side = "white") {
   if (newGameBusy || playTransition || botBusy || boards.play.busy) return;
   stopSpeech();
   coachRequestId++;
@@ -604,14 +667,18 @@ async function newPractice() {
     completedGame = null;
     $("#game-result").hidden = true;
     $("#coach-assessment").replaceChildren();
+    $("#coach-best").textContent = "Compare moves";
     $("#coach-resume").hidden = true;
+    boards.play.playerSide = side;
+    boards.play.flip = side === "black";
+    $("#retry-bot").hidden = true;
     applyBoard("play", position);
-    message("play", "Your turn. Take your time.");
+    message("play", side === "black" ? "You’re Black. White moves first." : "Move a white piece to start, or choose a side above.");
     $("#play-grade").className = "grade-tag neutral";
     $("#play-grade").textContent = "LET’S PLAY";
     $("#coach-explanation").textContent =
-      "Play at your pace. I’ll explain important moments; you can ask about any move.";
-    $("#play-turn").textContent = "White to move · You";
+      "I’ll flag turning points. Ask for an explanation whenever you like.";
+    $("#play-turn").textContent = side === "black" ? "White to move" : "White to move · You";
     evalBar("play", 0);
     updateOpening();
     updateRatingControl();
@@ -629,16 +696,27 @@ async function newPractice() {
         $("#coach-best").disabled =
         $("#coach-speak").disabled =
           true;
+      $("#review-current").disabled = true;
       $("#new-game").disabled =
         $("#play-again").disabled =
-        $("#review-current").disabled =
         $("#coach-hint").disabled =
         $("#resign-game").disabled =
           false;
     }
   }
+  if (created && side === "black") await botTurn();
 }
 $("#play-again").onclick = () => newPractice();
+$("#choose-side").onclick = (event) => {
+  const choice = event.target.closest("[data-side]")?.dataset.side;
+  if (!choice || playedMoves.length || botBusy || boards.play.busy || gameFinished) return;
+  const side = choice === "random" ? (Math.random() < 0.5 ? "white" : "black") : choice;
+  if (side === "black") return newPractice(side);
+  boards.play.flip = false;
+  boards.play.playerSide = side;
+  renderBoard("play");
+  message("play", "You’re White. Make the first move.");
+};
 $("#review-finished").onclick = () => $("#review-current").click();
 $("#review-current").onclick = async () => {
   if (botBusy || boards.play.busy) {
@@ -654,8 +732,8 @@ $("#review-current").onclick = async () => {
     gameIndex = index;
     replayPly = 0;
     currentReview = null;
+    $("#game-options").open = false;
     navigate("games");
-    replay();
   } catch (e) {
     toast(e.message);
   }
@@ -685,43 +763,73 @@ function gamePlayedTime(game) {
   return pgnPlayedTime(game.tags?.UTCDate || (game.tags?.UTCTime ? game.date : null), game.tags?.UTCTime, 0) ??
     pgnPlayedTime(game.date, game.tags?.Time || game.tags?.StartTime) ?? -Infinity;
 }
+function displayGameDate(value) {
+  // Partial PGN dates are useful for display even when they cannot be sorted.
+  return value?.replace(/[.?-]+$/, "") || "Date unknown";
+}
+function playerInGame(game, local) {
+  const name = local?.toLowerCase() || "";
+  return game?.chesscom?.owner?.toLowerCase() === name
+    ? game.chesscom.username.toLowerCase()
+    : name;
+}
 function reviewLibraryEntries(games) {
   return games.map((game, index) => ({ game, index, time: gamePlayedTime(game) }))
     .sort((a, b) => a.time === b.time ? b.index - a.index : b.time - a.time);
 }
+let reviewOrder = [], librarySignature = "", indexedVersion = -1;
+const libraryRows = new Map();
+let selectedRow = null;
 function syncLibrary() {
   if (!data) return;
   const select = $("#review-select");
+  if (indexedVersion === libraryDataVersion) {
+    select.value = gameIndex;
+    $("#export-game").href = "/api/games/" + gameIndex + "/pgn";
+    return;
+  }
+  indexedVersion = libraryDataVersion;
+  const empty = !data.games.length;
+  $("#review-empty").hidden = !empty;
+  $("#games").classList.toggle("empty-library", empty);
+  select.disabled = empty;
   const signature = JSON.stringify(data.games.map(g => [
-    g.session_id, g.moves.length, g.result, g.date, g.played_at,
+    g.session_id, g.result, g.date, g.played_at,
     g.tags?.UTCDate, g.tags?.UTCTime, g.tags?.Time, g.tags?.StartTime,
-    g.white, g.black, g.event, g.source,
+    g.white, g.black, g.event, g.source, g.chesscom?.username,
   ]));
-  if (select.dataset.signature !== signature) {
-    select.dataset.signature = signature;
-    select.innerHTML = "";
-    $("#game-list").innerHTML = "";
-    reviewLibraryEntries(data.games).forEach(({ game: g, index: i }) => {
+  if (librarySignature !== signature) {
+    librarySignature = signature;
+    const options = document.createDocumentFragment();
+    const rows = document.createDocumentFragment();
+    libraryRows.clear();
+    const entries = reviewLibraryEntries(data.games);
+    reviewOrder = entries.map(({ index }) => index);
+    entries.forEach(({ game: g, index: i }) => {
       const option = document.createElement("option");
       option.value = i;
-      const source = g.source === "upload" ? " · Imported" : g.source === "practice" ? " · Practice" : "";
-      option.textContent = `${g.date || "Date unknown"} · ${g.white} vs ${g.black} · ${g.result}${source}`;
-      select.append(option);
+      const source = g.source === "chesscom" ? " · Chess.com" : g.source === "upload" ? " · Imported" : g.source === "practice" ? " · Practice" : "";
+      option.textContent = `${displayGameDate(g.date)} · ${g.white} vs ${g.black} · ${g.result}${source}`;
+      options.append(option);
       const b = document.createElement("button");
       b.className = "game-row";
       b.dataset.gameIndex = String(i);
+      libraryRows.set(i, b);
+      if (i === gameIndex) b.classList.add("current-game");
       b.textContent = g.white + " vs " + g.black;
       const small = document.createElement("small");
-      small.textContent = (g.date || "Date unknown") + " · " + g.result + source;
+      small.textContent = displayGameDate(g.date) + " · " + g.result + source;
       b.append(small);
       b.onclick = () => {
-        gameIndex = i;
-        replayPly = 0;
-        currentReview = null;
-        replay();
+        openLibraryGame(i);
       };
-      $("#game-list").append(b);
+      rows.append(b);
     });
+    select.replaceChildren(options);
+    $("#game-list").replaceChildren(rows);
+    selectedRow = libraryRows.get(gameIndex);
+    finderIndex = null;
+    if (finder.open) filterGameResults();
   }
   select.value = gameIndex;
   $("#export-game").href = "/api/games/" + gameIndex + "/pgn";
@@ -733,8 +841,9 @@ $("#review-select").onchange = () => {
   currentReview = null;
   replay();
 };
-async function replay() {
-  if (typeof opponentChallenge !== "undefined" && opponentChallenge)
+async function replay(options = {}) {
+  if ((typeof opponentChallenge !== "undefined" && opponentChallenge) ||
+      (typeof exploration !== "undefined" && exploration))
     stopReviewPlayback();
   if (!data?.games[gameIndex]) return;
   clearTimeout(reviewTimer);
@@ -745,17 +854,23 @@ async function replay() {
   syncLibrary();
   $("#review-title").textContent = g.white + " vs " + g.black;
   $("#review-subtitle").textContent =
-    g.date +
-    " · " +
-    g.result +
-    " · " +
-    (g.source === "practice" ? "Practice game" : g.event);
-  boards.game.flip = g.black === data.player;
+    [displayGameDate(g.date), g.result, g.source === "practice" ? "Practice game" : g.event].filter(Boolean).join(" · ");
+  boards.game.flip = g.black.toLowerCase() === playerInGame(g, data.player);
   try {
     if (currentReviewGame !== id || !currentReview) {
+      $(".review-workspace").inert = true;
+      $("#second-chance").disabled = true;
+      $("#review-explore").disabled = true;
+      $("#review-practice-opening").hidden = true;
+      $("#review-practice-endgame").hidden = true;
       const response = await fetch("/api/reviews/" + id);
       if (!valid()) return;
       if (response.status === 202) {
+        $("#review-wait").hidden = false;
+        $("#waiting-title").textContent = g.white + " vs " + g.black;
+        $("#waiting-message").textContent = "Analysing this game. The review will open here automatically.";
+        $("#waiting-training").hidden = false;
+        $("#retry-review").hidden = true;
         $("#review-explanation").textContent =
           "Analyzing this game locally. You can keep playing while the review is prepared.";
         $("#review-grade").className = "grade-tag neutral";
@@ -773,15 +888,25 @@ async function replay() {
     }
     if (!valid()) return;
     replayPly = Math.max(0, Math.min(replayPly, currentReview.moves.length));
-    renderReview();
+    renderReview(options);
   } catch (e) {
-    if (valid()) $("#review-explanation").textContent = e.message;
+    if (valid()) {
+      $("#review-wait").hidden = false;
+      $("#waiting-title").textContent = "Couldn’t open this review";
+      $("#waiting-message").textContent = e.message;
+      $("#retry-review").hidden = false;
+      $("#retry-review").disabled = false;
+      $("#waiting-training").hidden = true;
+    }
   }
 }
 function renderReview(options = {}) {
   if (typeof visualLesson !== "undefined" && visualLesson?.name === "game")
     stopSpeech();
   if (!currentReview) return;
+  $("#review-explore").disabled = !currentReview.moves.length || currentReviewGame !== gameIndex;
+  $("#review-wait").hidden = true;
+  $(".review-workspace").inert = false;
   variationActive = false;
   $("#variation").hidden = true;
   if (
@@ -792,6 +917,14 @@ function renderReview(options = {}) {
     endGuidedReview();
   const r = currentReview,
     m = r.moves[replayPly - 1];
+  const finishLink = $("#review-practice-endgame");
+  finishLink.hidden = !r.endgame_practice || currentReviewGame !== gameIndex;
+  if (!finishLink.hidden) finishLink.textContent = r.endgame_practice.kind === "defend"
+    ? "Find the draw in this game →" : "Practise this endgame →";
+  const lessonLink = $("#review-practice-opening");
+  lessonLink.hidden = !r.opening_practice || currentReviewGame !== gameIndex;
+  if (!lessonLink.hidden) lessonLink.textContent = "Practise " + r.opening_practice.name + " as " +
+    (r.opening_practice.side === "white" ? "White" : "Black") + " →";
   Object.assign(boards.game, {
     fen: m ? m.after : startFen,
     lastMove: m ? [m.uci.slice(0, 2), m.uci.slice(2, 4)] : null,
@@ -817,12 +950,14 @@ function renderReview(options = {}) {
       : null,
   );
   renderStory();
+  if (typeof offerSecondChance === "function") offerSecondChance();
   $("#practice-moment").disabled =
     !m || !data.puzzles.some((p) => p.game === gameIndex && p.ply === m.ply);
   renderBoard("game");
   $("#review-accuracy").textContent = Math.round(r.accuracy) + "%";
   $("#review-mistakes").textContent = r.mistakes;
   $("#review-blunders").textContent = r.blunders;
+  updateGradeJumps(r);
   $("#replay-label").textContent = m
     ? `${Math.floor(m.ply / 2) + 1}${m.ply % 2 ? "…" : "."} ${m.san}`
     : "Starting position";
@@ -831,17 +966,18 @@ function renderReview(options = {}) {
   $("#next-move").disabled = $("#last-move").disabled =
     replayPly === r.moves.length;
   $("#review-best").disabled = $("#review-reply").disabled = !m;
+  $("#review-speak").disabled = $("#review-lesson").disabled = !m;
   if (m) {
     setGrade("#review-grade", m.grade);
     $("#review-move-title").textContent = `${m.san} · ${gradeLabels[m.grade]}`;
-    $("#review-explanation").textContent = m.explanation;
+    $("#review-explanation").textContent = moveInsight(m);
     evalBar("review", m.eval_after);
   } else {
     $("#review-grade").className = "grade-tag neutral";
     $("#review-grade").textContent = "STARTING POSITION";
-    $("#review-move-title").textContent = "The first move is yours to explore.";
+    $("#review-move-title").textContent = "Start from the first move";
     $("#review-explanation").textContent =
-      "Use the arrows or select any move below. The graph shows how the balance changes; colored markers identify mistakes and blunders.";
+      "Press Play review to watch the game, or step through with the arrow keys. Guided review pauses at your turning points.";
     evalBar("review", 0);
   }
   drawChart();
@@ -856,9 +992,12 @@ function renderReview(options = {}) {
           : "No named opening matched yet.";
     })
     .catch(() => {});
-  document
-    .querySelectorAll(".game-row")
-    .forEach(e => e.classList.toggle("current-game", Number(e.dataset.gameIndex) === gameIndex));
+  const row = libraryRows.get(gameIndex);
+  if (row !== selectedRow) {
+    selectedRow?.classList.remove("current-game");
+    row?.classList.add("current-game");
+    selectedRow = row;
+  }
   if (options.narrate !== false && typeof scheduleReviewVoice === "function")
     scheduleReviewVoice(m);
   if (typeof updateReviewTransport === "function") updateReviewTransport();
@@ -945,6 +1084,8 @@ function renderMoveList() {
   }
 }
 function stepReview(delta) {
+  if (typeof exploration !== "undefined" && exploration)
+    return seekExploration(exploration.index + delta);
   return seekReview(replayPly + delta);
 }
 function showVariation(which) {
@@ -962,6 +1103,8 @@ function showVariation(which) {
   $("#variation-moves").innerHTML = "";
   Object.assign(boards.game, {
     fen: best ? m.before : m.after,
+    turn: (best ? m.before : m.after).split(" ")[1] === "b" ? "black" : "white",
+    check: /[+#]$/.test(best ? currentReview.moves[replayPly - 2]?.san : m.san),
     arrow: line[0]?.uci || null,
     hint: line[0]?.uci.slice(0, 2) || null,
     lastMove: null,
@@ -993,6 +1136,7 @@ $("#review-speak").onclick = () =>
 document.addEventListener("keydown", (e) => {
   if (
     $("#games").classList.contains("active") &&
+    !$("#games").classList.contains("from-overview") &&
     !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) &&
     !$("#promotion").open
   ) {

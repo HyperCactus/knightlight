@@ -1,20 +1,27 @@
 mod assist;
+mod book;
+mod chesscom;
+mod endgame;
 mod engine;
 mod exchange;
 mod game_summary;
 mod history;
+mod insights;
 mod library;
+mod opening_practice;
 mod opponent;
 mod perspective;
 mod practice;
 mod preferences;
 mod puzzles;
 mod rating;
+mod recall;
 mod review_pacing;
 pub mod runtime;
 mod speech;
 mod strategy;
 mod tactics;
+mod three_piece;
 mod training;
 use axum::{
     extract::Request,
@@ -34,7 +41,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tower_http::services::ServeDir;
-use training::{Learner, Opening, Review, ReviewMove};
+use training::{Learner, Review, ReviewMove};
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Game {
     white: String,
@@ -59,6 +66,18 @@ pub struct Game {
     played_at: Option<String>,
     #[serde(default)]
     tags: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chesscom: Option<chesscom::Account>,
+}
+impl Game {
+    // Keep original PGN names intact, including when a local profile has
+    // a different name from the account it explicitly linked.
+    fn player<'a>(&'a self, local: &'a str) -> &'a str {
+        self.chesscom
+            .as_ref()
+            .filter(|link| link.owner.eq_ignore_ascii_case(local))
+            .map_or(local, |link| link.username.as_str())
+    }
 }
 #[derive(Clone, Serialize)]
 struct Puzzle {
@@ -98,7 +117,7 @@ struct App {
     reviews: Mutex<HashMap<usize, Review>>,
     perspectives: Mutex<HashMap<usize, Vec<perspective::Challenge>>>,
     learner: Mutex<Learner>,
-    openings: Vec<Opening>,
+    openings: book::Book,
     puzzle_bank: puzzles::Bank,
     speech: Mutex<Option<speech::Speech>>,
     compute: Arc<tokio::sync::Semaphore>,
@@ -107,6 +126,7 @@ struct App {
     opponent_status: std::sync::atomic::AtomicU8,
     review_jobs: Mutex<std::collections::HashSet<String>>,
     history_write: Arc<tokio::sync::Mutex<()>>,
+    sync_gate: Arc<tokio::sync::Mutex<()>>,
 }
 type Shared = Arc<App>;
 type ApiError = (StatusCode, Json<serde_json::Value>);
@@ -180,7 +200,8 @@ fn queue_reviews(app: &Shared, games: Vec<(usize, Game)>) {
     {
         let mut jobs = app.review_jobs.lock().unwrap();
         for (index, game) in games {
-            let key = training::key(&(index, &game.moves, &game.white, &game.black));
+            let key =
+                training::key(&(index, &game.moves, &game.white, &game.black, &game.chesscom));
             if jobs.insert(key.clone()) {
                 work.push((index, game, key));
             }
@@ -221,7 +242,9 @@ fn process_review(app: &Shared, index: usize, game: &Game) -> Result<(), String>
         .unwrap()
         .games
         .get(index)
-        .is_none_or(|current| current.moves != game.moves)
+        .is_none_or(|current| {
+            current.moves != game.moves || current.player(&player) != game.player(&player)
+        })
     {
         return Ok(());
     }
@@ -292,6 +315,7 @@ fn process_review(app: &Shared, index: usize, game: &Game) -> Result<(), String>
 #[derive(Deserialize)]
 struct FenRequest {
     fen: String,
+    moves: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
 struct MoveRequest {
@@ -304,6 +328,8 @@ struct MoveRequest {
 }
 #[derive(Serialize)]
 struct BoardResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    san: Option<String>,
     fen: String,
     legal: Vec<String>,
     turn: String,
@@ -336,6 +362,7 @@ fn board(p: &Chess) -> BoardResponse {
         None
     };
     BoardResponse {
+        san: None,
         fen: fen(p),
         legal,
         turn: if p.turn() == Color::White {
@@ -353,56 +380,59 @@ async fn state(State(app): State<Shared>) -> Json<Data> {
     Json(app.data.lock().unwrap().clone())
 }
 async fn get_board(Json(req): Json<FenRequest>) -> Result<Json<BoardResponse>, ApiError> {
+    // Resuming a game must recover the actual moves, even for older saves
+    // that captured the board halfway through a coach variation.
+    if let Some(moves) = req.moves {
+        if moves.len() > 600 {
+            return Err(bad("Invalid game history"));
+        }
+        let mut p = Chess::default();
+        for u in moves {
+            training::play(&mut p, &u).map_err(bad)?;
+        }
+        return Ok(Json(board(&p)));
+    }
     Ok(Json(board(&position(&req.fen).map_err(bad)?)))
 }
-async fn make_move(Json(req): Json<MoveRequest>) -> Result<Json<BoardResponse>, ApiError> {
-    let mut p = position(&req.fen).map_err(bad)?;
-    let mut positions = vec![fen(&Chess::default())
-        .split_whitespace()
-        .take(4)
-        .collect::<Vec<_>>()
-        .join(" ")];
-    if !req.history.is_empty() {
-        if req.history.len() > 600 {
-            return Err(bad("Too many moves"));
-        }
-        let mut previous = Chess::default();
-        for u in &req.history {
-            training::play(&mut previous, u).map_err(bad)?;
-            positions.push(
-                fen(&previous)
-                    .split_whitespace()
-                    .take(4)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-        }
-        if fen(&previous) != fen(&p) {
-            return Err(bad("History does not match the board"));
-        }
+fn move_result(req: MoveRequest) -> Result<BoardResponse, String> {
+    if req.history.len() > 600 {
+        return Err("Too many moves".into());
     }
-    training::play(
-        &mut p,
-        &format!(
-            "{}{}{}",
-            req.from,
-            req.to,
-            req.promotion.unwrap_or_default()
-        ),
-    )
-    .map_err(bad)?;
-    let mut result = board(&p);
+    let before = position(&req.fen)?;
+    let mut after = before.clone();
+    let uci = format!(
+        "{}{}{}",
+        req.from,
+        req.to,
+        req.promotion.unwrap_or_default()
+    );
+    let played = training::play(&mut after, &uci)?;
+    let mut result = board(&after);
     if !req.history.is_empty() {
-        let key = fen(&p)
-            .split_whitespace()
-            .take(4)
-            .collect::<Vec<_>>()
-            .join(" ");
-        if positions.iter().filter(|k| **k == key).count() >= 2 {
+        // Chess equality includes turn, castling rights and legal en passant
+        // but ignores the move counters. Compare directly as we replay rather
+        // than formatting and allocating a FEN string for every earlier ply.
+        let mut previous = Chess::default();
+        let mut repeats = usize::from(previous == after);
+        for u in &req.history {
+            training::play(&mut previous, u)?;
+            repeats += usize::from(previous == after);
+        }
+        if previous != before
+            || previous.halfmoves() != before.halfmoves()
+            || previous.fullmoves() != before.fullmoves()
+        {
+            return Err("History does not match the board".into());
+        }
+        if repeats >= 2 && result.outcome.is_none() {
             result.outcome = Some("Draw by threefold repetition".into());
         }
     }
-    Ok(Json(result))
+    result.san = Some(shakmaty::san::SanPlus::from_move(before, played).to_string());
+    Ok(result)
+}
+async fn make_move(Json(req): Json<MoveRequest>) -> Result<Json<BoardResponse>, ApiError> {
+    move_result(req).map(Json).map_err(bad)
 }
 async fn profile(State(app): State<Shared>) -> Json<serde_json::Value> {
     let mut themes: std::collections::BTreeMap<String, training::ThemeStats> =
@@ -439,6 +469,9 @@ async fn review(
     };
     if let Some(r) = app.reviews.lock().unwrap().get(&id) {
         let mut response = serde_json::to_value(r).unwrap();
+        response["endgame_practice"] = serde_json::json!(endgame::from_review(r));
+        response["opening_practice"] =
+            serde_json::json!(opening_practice::review_line(&game, &player));
         response["summary"] =
             serde_json::to_value(game_summary::summarize(&game, r, &player)).unwrap();
         return Ok((StatusCode::OK, Json(response)));
@@ -455,11 +488,22 @@ struct CoachRequest {
     uci: Option<String>,
     #[serde(default)]
     learn: bool,
+    #[serde(default)]
+    second_chance: bool,
+    #[serde(default)]
+    opponent: bool,
+}
+#[derive(Serialize)]
+struct CoachFeedback {
+    #[serde(flatten)]
+    review: ReviewMove,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clue: Option<serde_json::Value>,
 }
 async fn coach(
     State(app): State<Shared>,
     Json(req): Json<CoachRequest>,
-) -> Result<Json<ReviewMove>, ApiError> {
+) -> Result<Json<CoachFeedback>, ApiError> {
     let pos = position(&req.fen).map_err(bad)?;
     if pos.is_game_over() {
         return Err(bad("The game is over"));
@@ -476,25 +520,32 @@ async fn coach(
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let mut e = engine::Engine::new()?;
-        let a = training::eval(&mut e, &pos, 11)?;
-        let u = req.uci.unwrap_or_else(|| a.pv[0].clone());
+        let hint = req.second_chance && req.uci.is_none();
+        let depth = if req.second_chance { 16 } else { 11 };
+        let a = training::eval(&mut e, &pos, depth)?;
+        let u = req
+            .uci
+            .or_else(|| a.pv.first().cloned())
+            .ok_or("Engine returned no move")?;
         let mut after = pos.clone();
         training::play(&mut after, &u)?;
-        let b = training::eval(&mut e, &after, 11)?;
-        let r = training::describe(
-            &pos,
-            &u,
-            &a,
-            &b,
-            ((pos.fullmoves().get() - 1) * 2) as usize,
-            true,
-        );
-        if req.learn {
+        let b = training::eval(&mut e, &after, depth)?;
+        let ply =
+            (pos.fullmoves().get() - 1) as usize * 2 + usize::from(pos.turn() == Color::Black);
+        let mut r = training::describe(&pos, &u, &a, &b, ply, !req.opponent);
+        if depth < 16 && training::verify_tactic(&r) {
+            let reply = training::eval(&mut e, &after, 16)?;
+            let best = training::eval(&mut e, &pos, 16)?;
+            r = training::describe(&pos, &u, &best, &reply, ply, !req.opponent);
+        }
+        if req.learn && !req.second_chance && !req.opponent {
             let mut l = app.learner.lock().unwrap();
             l.observe(training::key(&(&r.before, &r.uci)), &r);
             l.save()?;
         }
-        Ok::<_, String>(r)
+        // The clue and reveal must describe the same deep-search move.
+        let clue = hint.then(|| recall::clue(&pos, &u)).transpose()?;
+        Ok::<_, String>(CoachFeedback { review: r, clue })
     })
     .await
     .map_err(unavailable)?
@@ -564,6 +615,26 @@ async fn bot(
         .opponent_status
         .load(std::sync::atomic::Ordering::Acquire)
         != 2;
+    if loading && req.moves.is_empty() && pos == Chess::default() {
+        // The bundled Maia cache starts at ply one. A small repertoire keeps
+        // the opening instant when the bot plays White during model startup.
+        let weights = match style.as_str() {
+            "attacking" => [65., 20., 10., 5.],
+            "positional" => [20., 45., 20., 15.],
+            _ => [45., 35., 10., 10.],
+        };
+        let repertoire = ["e2e4", "d2d4", "c2c4", "g1f3"]
+            .into_iter()
+            .zip(weights)
+            .map(|(m, weight)| (m.to_owned(), weight))
+            .collect();
+        let (chosen, count) = opponent::sample(&pos, repertoire, &style).map_err(unavailable)?;
+        return Ok(Json(serde_json::json!({
+            "move":chosen,"level":skill,"rating":target,"style":style,
+            "book":true,"cached":true,"candidates":count,
+            "source":"Opening repertoire","inference_ms":0
+        })));
+    }
     if loading {
         if let Some(candidates) = opponent::opening_policy(&pos, target) {
             let (chosen, count) =
@@ -575,15 +646,6 @@ async fn bot(
             })));
         }
     }
-    let book: Vec<String> = if req.moves.len() < 14 {
-        app.openings
-            .iter()
-            .filter(|o| o.moves.starts_with(&req.moves) && o.moves.len() > req.moves.len())
-            .map(|o| o.moves[req.moves.len()].clone())
-            .collect()
-    } else {
-        vec![]
-    };
     let permit = app
         .compute
         .clone()
@@ -611,7 +673,7 @@ async fn bot(
             for c in candidates{if let Some(u)=c.pv.first(){let loss=(top-c.score).max(0);if loss<=max_loss{weighted.push((u.clone(),(-(loss as f64)/temp).exp()));}}}
         }
         let (chosen, candidate_count) = opponent::sample(&pos, weighted, &style)?;
-        Ok(serde_json::json!({"move":chosen,"level":skill,"rating":target,"style":style,"book":book.contains(&chosen),"candidates":candidate_count,"cached":false,"source":source,"inference_ms":inference_ms}))
+        Ok(serde_json::json!({"move":chosen,"level":skill,"rating":target,"style":style,"book":req.moves.len()<14 && app.openings.contains_reply(&req.moves,&chosen),"candidates":candidate_count,"cached":false,"source":source,"inference_ms":inference_ms}))
     }).await.map_err(unavailable)?.map_err(unavailable)?;
     Ok(Json(result))
 }
@@ -627,20 +689,7 @@ async fn opening(
     if req.moves.len() > 600 {
         return Err(bad("Too many moves"));
     }
-    let matched = app
-        .openings
-        .iter()
-        .filter(|o| req.moves.starts_with(&o.moves))
-        .max_by_key(|o| o.moves.len());
-    let mut next: HashMap<String, usize> = HashMap::new();
-    for o in &app.openings {
-        if o.moves.starts_with(&req.moves) && o.moves.len() > req.moves.len() {
-            *next.entry(o.moves[req.moves.len()].clone()).or_default() += 1
-        }
-    }
-    let mut next: Vec<_> = next.into_iter().collect();
-    next.sort_by_key(|a| std::cmp::Reverse(a.1));
-    next.truncate(6);
+    let (matched, next) = app.openings.lookup(&req.moves);
     Ok(Json(
         serde_json::json!({"opening":matched,"continuations":next,"source":"Lichess open opening database (CC0)","entries":app.openings.len(),"note":"Continuation counts are named variations, not game frequencies."}),
     ))
@@ -733,8 +782,17 @@ async fn attempt(
         .sort_by(|a, b| b.priority.total_cmp(&a.priority));
     Ok(Json(serde_json::json!({"saved":true})))
 }
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PlayerSide {
+    #[default]
+    White,
+    Black,
+}
 #[derive(Deserialize)]
 struct SaveGameRequest {
+    #[serde(default)]
+    player_side: PlayerSide,
     #[serde(flatten)]
     game: Game,
     #[serde(default = "analyze_default")]
@@ -746,7 +804,7 @@ fn analyze_default() -> bool {
 fn saved_game_response(app: &Shared, index: usize, game: &Game, rating: i32) -> serde_json::Value {
     let d = app.data.lock().unwrap();
     let adaptive_rating = rating::adaptive(&d.games, &d.player, rating);
-    serde_json::json!({"index":index,"saved":true,"game":game,"practice_rating":rating,"adaptive_rating":adaptive_rating,
+    serde_json::json!({"index":index,"saved":true,"game":game,"player":d.player,"practice_rating":rating,"adaptive_rating":adaptive_rating,
         "ready":d.ready,"progress":d.progress,"total":d.total})
 }
 async fn save_game(
@@ -785,7 +843,8 @@ fn save_game_blocking(app: &Shared, req: SaveGameRequest) -> Result<serde_json::
         return Err(bad("Invalid opponent rating"));
     }
     game.source = "practice".into();
-    game.black = game.black.chars().take(60).collect();
+    game.chesscom = None;
+
     game.event = "Practice game".into();
     game.date = game.date.chars().take(20).collect();
     if game
@@ -795,40 +854,85 @@ fn save_game_blocking(app: &Shared, req: SaveGameRequest) -> Result<serde_json::
     {
         return Err(bad("Invalid play date"));
     }
-    let (player, index, previous) = {
+    let (player, index, previous, first_game) = {
         let d = app.data.lock().unwrap();
+        let first_game = d.player.is_empty() && d.games.is_empty();
         let existing = d.games.iter().position(|g| g.session_id == game.session_id);
+        // A player can resign before the first adaptive /bot request returns.
+        // Keep the strength already saved for this session, or use the same
+        // target calculation as /bot while we still have the pre-game history.
+        if game.result != "*" && game.opponent_rating.is_none() {
+            game.opponent_rating =
+                existing
+                    .and_then(|i| d.games[i].opponent_rating)
+                    .or_else(|| {
+                        let rating = rating::weighted(&d.games, &d.player).rating;
+                        Some(rating::adaptive(&d.games, &d.player, rating))
+                    });
+        }
         (
-            d.player.clone(),
+            if first_game {
+                "You".to_owned()
+            } else {
+                d.player.clone()
+            },
             existing.unwrap_or(d.games.len()),
             existing.map(|i| d.games[i].clone()),
+            first_game,
         )
     };
-    game.white = player.clone();
+    let black = matches!(req.player_side, PlayerSide::Black);
+    let (own, opponent) = if black {
+        (&mut game.black, &mut game.white)
+    } else {
+        (&mut game.white, &mut game.black)
+    };
+    *own = player.clone();
+    *opponent = opponent.chars().take(60).collect();
+    if opponent.eq_ignore_ascii_case(&player) || opponent.trim().is_empty() {
+        *opponent = "Study bot".into();
+    }
     let base = app.learner.lock().unwrap().practice_rating;
     if let Some(previous) = &previous {
+        let was_black = previous.black.eq_ignore_ascii_case(&player);
+        if was_black != black {
+            return Err(error(
+                StatusCode::CONFLICT,
+                "You cannot change sides during a game.",
+            ));
+        }
         if !req.analyze
+            && game.result == "*"
             && previous.moves.len() > game.moves.len()
             && previous.moves.starts_with(&game.moves)
         {
             return Ok(saved_game_response(app, index, previous, base));
         }
-        if previous.rating_sample.is_some() && previous.result != game.result {
-            return Err(error(StatusCode::CONFLICT,"This completed game is already in history. Start a new practice session to explore another result."));
+        if previous.result != "*" {
+            if previous.result != game.result || previous.moves != game.moves {
+                return Err(error(StatusCode::CONFLICT,"This completed game is already in history. Start a new practice session to explore another result."));
+            }
+            return Ok(saved_game_response(app, index, previous, base));
         }
         game.rating_sample = previous.rating_sample;
         game.played_at = previous.played_at.clone().or(game.played_at);
         game.white_elo = previous.white_elo;
+        game.black_elo = previous.black_elo;
         game.tags = previous.tags.clone();
     } else {
         game.rating_sample = None;
-        game.white_elo = Some(base);
+        game.white_elo = (!black).then_some(base);
+        game.black_elo = black.then_some(base);
     }
     if game.played_at.is_none() {
         game.played_at = Some(chrono::Utc::now().to_rfc3339());
     }
     if let Some(r) = game.opponent_rating {
-        game.black_elo = Some(r);
+        if black {
+            game.white_elo = Some(r);
+        } else {
+            game.black_elo = Some(r);
+        }
         if game.result != "*" && game.rating_sample.is_none() {
             let count = app.learner.lock().unwrap().rated_games;
             game.rating_sample = Some(rating::update(
@@ -848,8 +952,14 @@ fn save_game_blocking(app: &Shared, req: SaveGameRequest) -> Result<serde_json::
     }
     history::save_session(index, &game).map_err(unavailable)?;
     let changed = previous.as_ref().is_none_or(|old| old.moves != game.moves);
+    if first_game {
+        app.learner.lock().unwrap().owner.clone_from(&player);
+    }
     let weighted_rating = {
         let mut d = app.data.lock().unwrap();
+        if first_game {
+            d.player.clone_from(&player);
+        }
         if index < d.games.len() {
             d.games[index] = game.clone();
         } else {
@@ -863,9 +973,10 @@ fn save_game_blocking(app: &Shared, req: SaveGameRequest) -> Result<serde_json::
     };
     if game.result != "*" {
         let mut l = app.learner.lock().unwrap();
-        l.outcome(&game.session_id, &game.result);
+        let score = rating::result(&game, &player).unwrap();
+        l.outcome(&game.session_id, score);
         if let Some(r) = game.opponent_rating {
-            l.rated_outcome(&game.session_id, &game.result, r);
+            l.rated_outcome(&game.session_id, score, r);
         }
         l.practice_rating = weighted_rating;
         l.save().map_err(unavailable)?;
@@ -904,21 +1015,36 @@ async fn local_only(req: Request, next: Next) -> Response {
     }
     next.run(req).await
 }
+fn infer_player(games: &[Game]) -> String {
+    if let Some(link) = games.iter().find_map(|g| g.chesscom.as_ref()) {
+        return link.owner.clone();
+    }
+    // Ties are common on the first game. Keep the first player in library
+    // order, excluding the built-in opponent even when it played White.
+    let mut names = HashMap::new();
+    for g in games {
+        for name in [&g.white, &g.black] {
+            if g.source == "practice" && (name == "Study bot" || name.starts_with("Study bot · "))
+            {
+                continue;
+            }
+            let order = names.len();
+            names
+                .entry(name)
+                .or_insert((0usize, std::cmp::Reverse(order)))
+                .0 += 1;
+        }
+    }
+    names
+        .into_iter()
+        .max_by_key(|x| x.1)
+        .map(|x| x.0.clone())
+        .unwrap_or_default()
+}
 pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
     std::fs::create_dir_all("data").unwrap();
     let games = load_games().expect("Could not read PGN files");
-    let mut names = HashMap::new();
-    for g in &games {
-        *names.entry(g.white.clone()).or_insert(0usize) += 1;
-        *names.entry(g.black.clone()).or_insert(0usize) += 1;
-    }
-    let player = std::env::var("CHESS_PLAYER").unwrap_or_else(|_| {
-        names
-            .into_iter()
-            .max_by_key(|x| x.1)
-            .map(|x| x.0)
-            .unwrap_or_default()
-    });
+    let player = std::env::var("CHESS_PLAYER").unwrap_or_else(|_| infer_player(&games));
     let mut learner =
         Learner::load_for_player(&player).expect("Could not read player learning history");
     let weighted = rating::weighted(&games, &player);
@@ -946,7 +1072,7 @@ pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
         reviews: Mutex::new(HashMap::new()),
         perspectives: Mutex::new(HashMap::new()),
         learner: Mutex::new(learner),
-        openings: training::openings(),
+        openings: book::Book::new(training::openings()),
         puzzle_bank,
         speech: Mutex::new(None),
         compute: Arc::new(tokio::sync::Semaphore::new(2)),
@@ -955,6 +1081,7 @@ pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
         opponent_status: std::sync::atomic::AtomicU8::new(0),
         review_jobs: Mutex::new(std::collections::HashSet::new()),
         history_write: Arc::new(tokio::sync::Mutex::new(())),
+        sync_gate: Arc::new(tokio::sync::Mutex::new(())),
     });
     let bank_app = app.clone();
     tokio::task::spawn_blocking(move || {
@@ -991,6 +1118,10 @@ pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
         )
         .route("/api/data", get(state))
         .route(
+            "/api/chesscom",
+            get(chesscom::status).post(chesscom::action),
+        )
+        .route(
             "/api/preferences",
             get(preferences::get)
                 .put(preferences::put)
@@ -998,6 +1129,9 @@ pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
         )
         .route("/api/preferences/bootstrap.js", get(preferences::bootstrap))
         .route("/api/board", post(get_board))
+        .route("/api/insights", post(insights::report))
+        .route("/api/insights/recall", post(insights::record))
+        .route("/api/endgames", post(endgame::exercise))
         .route("/api/move", post(make_move))
         .route("/api/bot", post(bot))
         .route("/api/profile", get(profile))
@@ -1009,6 +1143,11 @@ pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
         )
         .route("/api/coach", post(coach))
         .route("/api/opening", post(opening))
+        .route("/api/openings", get(opening_practice::catalogue))
+        .route(
+            "/api/openings/{id}",
+            get(opening_practice::lesson).post(opening_practice::record),
+        )
         .route("/api/speech", post(speak))
         .route("/api/attempts", post(attempt))
         .route("/api/practice", get(practice::summary))
@@ -1031,4 +1170,56 @@ pub async fn serve(listener: tokio::net::TcpListener) -> std::io::Result<()> {
         .with_state(app);
     println!("Knightlight: http://{}", listener.local_addr()?);
     axum::serve(listener, router).await
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    fn request(fen: &str, uci: &str) -> MoveRequest {
+        MoveRequest {
+            fen: fen.to_owned(),
+            from: uci[..2].to_owned(),
+            to: uci[2..4].to_owned(),
+            promotion: uci.get(4..).map(str::to_owned),
+            history: vec![],
+        }
+    }
+    #[test]
+    fn move_notation_includes_mate_castling_disambiguation_and_promotion() {
+        for (fen, uci, expected) in [
+            ("7k/5K2/6Q1/8/8/8/8/8 w - - 0 1", "g6g7", "Qg7#"),
+            ("4k2r/8/8/8/8/8/8/K7 b k - 0 1", "e8g8", "O-O"),
+            ("7k/8/8/8/8/8/8/1N3N1K w - - 0 1", "b1d2", "Nbd2"),
+            ("7k/P7/8/8/8/8/8/K7 w - - 0 1", "a7a8r", "a8=R+"),
+            ("7k/8/8/8/3Pp3/8/8/K7 b - d3 0 1", "e4d3", "exd3"),
+        ] {
+            let played = move_result(request(fen, uci)).unwrap();
+            assert_eq!(played.san.as_deref(), Some(expected));
+        }
+    }
+    #[test]
+    fn the_real_prefix_and_trial_moves_share_a_repetition_count() {
+        let mut pos = Chess::default();
+        let mut history = vec![];
+        for (index, uci) in ["g1f3", "g8f6", "f3g1", "f6g8"]
+            .into_iter()
+            .cycle()
+            .take(8)
+            .enumerate()
+        {
+            let mut req = request(&fen(&pos), uci);
+            req.history = history.clone();
+            let response = move_result(req).unwrap();
+            assert_eq!(response.outcome.is_some(), index == 7);
+            history.push(uci.to_owned());
+            training::play(&mut pos, uci).unwrap();
+        }
+        let mut bad = request(&fen(&Chess::default()), "e2e4");
+        bad.history = history;
+        assert_eq!(
+            move_result(bad).err().unwrap(),
+            "History does not match the board"
+        );
+    }
 }

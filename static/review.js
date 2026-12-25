@@ -26,8 +26,9 @@ function updateReviewTransport(status) {
       ? "↻ Replay"
       : "▶ Play review";
   if (typeof opponentChallenge !== "undefined" && opponentChallenge) {
-    $("#review-play").textContent = "▶ Continue review";
-    $("#review-play").setAttribute("aria-label", "Continue review");
+    const label = opponentChallenge.item.kind === "retry" ? "Back to review" : "Continue review";
+    $("#review-play").textContent = label;
+    $("#review-play").setAttribute("aria-label", label);
   }
   $("#review-position").max = count || 1;
   $("#review-position").value = replayPly;
@@ -48,6 +49,8 @@ function stopReviewPlayback({ speech = true } = {}) {
       false;
   if (typeof opponentChallenge !== "undefined" && opponentChallenge)
     finishPerspective(false);
+  if (typeof exploration !== "undefined" && exploration)
+    endExploration();
   for (const a of reviewPlayback.animations) a.cancel();
   reviewPlayback.animations = [];
   if (speech) stopSpeech();
@@ -75,9 +78,10 @@ async function reviewWait(ms, valid, playback = false) {
   }
   return valid();
 }
-function reviewBoard(fen) {
+function reviewBoard(fen, check = false) {
   Object.assign(boards.game, {
     fen,
+    turn: fen.split(" ")[1] === "b" ? "black" : "white",
     selected: null,
     lastMove: null,
     arrow: null,
@@ -85,7 +89,7 @@ function reviewBoard(fen) {
     evidence: null,
     badge: null,
     narrating: false,
-    check: false,
+    check,
   });
   renderBoard("game");
 }
@@ -293,7 +297,7 @@ async function showReviewLineStep(step, before) {
     if (!(await reviewWait(400, valid))) return;
   }
   if (!valid()) return;
-  reviewBoard(step.fen);
+  reviewBoard(step.fen, /[+#]$/.test(step.san));
   Object.assign(boards.game, {
     lastMove: [step.uci.slice(0, 2), step.uci.slice(2, 4)],
   });
@@ -391,6 +395,8 @@ document.addEventListener("visibilitychange", () => {
 document.addEventListener("keydown", (event) => {
   if (
     event.code === "Space" &&
+    !$("#games").classList.contains("from-overview") &&
+    !(typeof exploration !== "undefined" && exploration) &&
     $("#games").classList.contains("active") &&
     !event.target.closest("button,a,input,select,textarea,[contenteditable]")
   ) {

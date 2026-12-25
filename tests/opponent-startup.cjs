@@ -41,6 +41,16 @@ async function post(route, body, expected = 200) {
     await start();
     const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const openingStart = performance.now();
+    const first = await post('bot', { fen: startFen, moves: [], rating: 1200, session_id: 'white-start', style: 'positional' });
+    measurements.white_opening_ms = Math.round(performance.now() - openingStart);
+    assert.equal(first.cached, true);
+    assert.equal(first.source, 'Opening repertoire');
+    assert.equal(first.candidates, 4);
+    assert.equal(first.rating, 1200);
+    assert((await post('board', { fen: startFen })).legal.includes(first.move));
+    assert(!logs.includes('Human opponent ready'));
+    console.log('PASS White opens from the local repertoire while the model is loading');
     const begin = performance.now();
     const reply = await post('bot', { fen: afterE4, moves: ['e2e4'], session_id: 'cold-start', style: 'varied' });
     measurements.cached_first_reply_ms = Math.round(performance.now() - begin);

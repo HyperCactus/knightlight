@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shakmaty::{Chess, Position};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -58,11 +58,16 @@ impl Card {
 #[serde(default)]
 pub struct Practice {
     pub cards: BTreeMap<String, Card>,
+    pub decisions: BTreeMap<String, Card>,
+    pub openings: BTreeMap<String, crate::opening_practice::Progress>,
     pub days: BTreeMap<u64, [u32; 2]>,
     pub xp: u32,
     pub xp_days: BTreeMap<u64, u32>,
     pub rewarded: BTreeMap<String, u64>,
     pub recall_rewarded: BTreeMap<String, u64>,
+    // A wrong guess or hint can be followed by Skip or by closing the app.
+    // Preserve that learning opportunity without counting it as a finish.
+    pub unfinished: BTreeMap<String, u64>,
     pub seen_positions: BTreeMap<String, u64>,
     pub excluded_positions: std::collections::HashSet<String>,
     pub selection_nonce: u64,
@@ -80,10 +85,10 @@ pub struct Drill {
     done: bool,
     recorded: bool,
     revision: u32,
-    replies: HashMap<String, Value>,
-    theme: String,
+    replies: VecDeque<(String, Value)>,
+    opened: std::time::Instant,
+    recall: Option<crate::recall::Recall>,
     reflected: bool,
-    line: Vec<String>,
     target_turns: u8,
     choices: usize,
 }
@@ -102,11 +107,14 @@ impl Practice {
     fn selection_snapshot(&self) -> Self {
         Self {
             cards: self.cards.clone(),
+            decisions: BTreeMap::new(),
+            openings: BTreeMap::new(),
             days: self.days.clone(),
             xp: self.xp,
             xp_days: self.xp_days.clone(),
             rewarded: self.rewarded.clone(),
             recall_rewarded: self.recall_rewarded.clone(),
+            unfinished: self.unfinished.clone(),
             seen_positions: self.seen_positions.clone(),
             excluded_positions: self.excluded_positions.clone(),
             selection_nonce: self.selection_nonce,
@@ -129,6 +137,7 @@ impl Practice {
     }
     fn finish(&mut self, id: &str, outcome: &str) -> u32 {
         let day = today();
+        self.unfinished.remove(id);
         self.cards
             .entry(id.into())
             .or_default()
@@ -139,38 +148,52 @@ impl Practice {
         self.award(id, outcome, day)
     }
 }
-pub fn overview(p: &Practice, puzzles: &[Puzzle]) -> Value {
-    let day = today();
-    let mut themes: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
-    let mut queue = puzzles.to_vec();
-    // Due positions before new positions; a stable rank within each theme rotates exposure.
-    queue.sort_by(|a, b| {
-        let rank = |x: &Puzzle| {
-            let c = p.cards.get(&x.id);
-            match c {
-                Some(c) if c.due <= day => (0, c.due),
-                None => (1, 0),
-                Some(c) => (2, c.due),
-            }
-        };
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| b.priority.total_cmp(&a.priority))
-    });
-    for x in puzzles {
-        let t = themes.entry(x.theme.clone()).or_default();
-        t.0 += 1;
-        if p.cards.get(&x.id).is_none_or(|c| c.due <= day) {
-            t.1 += 1
-        }
-        if p.cards.get(&x.id).is_some_and(|c| c.box_level >= 3) {
-            t.2 += 1
+#[derive(Default, Serialize)]
+struct ThemeProgress {
+    total: usize,
+    due: usize,
+    mastered: usize,
+    attempts: u64,
+    clean: u64,
+}
+
+impl ThemeProgress {
+    fn count(&mut self, card: Option<&Card>, available: bool) {
+        self.total += 1;
+        self.due += usize::from(available);
+        if let Some(card) = card {
+            self.mastered += usize::from(card.box_level >= 3);
+            self.attempts += u64::from(card.attempts);
+            self.clean += u64::from(card.clean);
         }
     }
-    let due = puzzles
-        .iter()
-        .filter(|x| p.cards.get(&x.id).is_none_or(|c| c.due <= day))
-        .count();
+}
+
+fn theme_results(themes: BTreeMap<String, ThemeProgress>) -> Value {
+    Value::Array(
+        themes
+            .into_iter()
+            .map(|(name, stats)| {
+                let mut result = json!(stats);
+                result["name"] = json!(name);
+                result
+            })
+            .collect(),
+    )
+}
+
+// The planner has already checked availability, including interrupted
+// attempts. Keep that decision intact when building the daily shortlist.
+pub fn overview(p: &Practice, puzzles: &[Puzzle], compact: bool) -> Value {
+    let day = today();
+    let mut queue: Vec<_> = puzzles.iter().collect();
+    queue.sort_by_key(|x| {
+        p.unfinished
+            .get(&x.id)
+            .map(|d| d.saturating_add(1))
+            .or_else(|| p.cards.get(&x.id).map(|c| c.due))
+            .unwrap_or(u64::MAX)
+    });
     let mut counts: HashMap<String, u8> = HashMap::new();
     let mut ids = vec![];
     for x in &queue {
@@ -178,7 +201,7 @@ pub fn overview(p: &Practice, puzzles: &[Puzzle]) -> Value {
             break;
         }
         let c = counts.entry(x.theme.clone()).or_default();
-        if *c < 3 && p.cards.get(&x.id).is_none_or(|c| c.due <= day) {
+        if *c < 3 {
             ids.push(x.id.clone());
             *c += 1
         }
@@ -188,7 +211,7 @@ pub fn overview(p: &Practice, puzzles: &[Puzzle]) -> Value {
             if ids.len() >= 10 {
                 break;
             }
-            if !ids.contains(&x.id) && p.cards.get(&x.id).is_none_or(|c| c.due <= day) {
+            if !ids.contains(&x.id) {
                 ids.push(x.id.clone())
             }
         }
@@ -202,10 +225,7 @@ pub fn overview(p: &Practice, puzzles: &[Puzzle]) -> Value {
     let fresh: Vec<_> = queue
         .iter()
         .filter(|x| {
-            x.game.is_none()
-                && personal_themes.contains(x.theme.as_str())
-                && !ids.contains(&x.id)
-                && p.cards.get(&x.id).is_none_or(|c| c.due <= day)
+            x.game.is_none() && personal_themes.contains(x.theme.as_str()) && !ids.contains(&x.id)
         })
         .take(2)
         .map(|x| x.id.clone())
@@ -241,10 +261,20 @@ pub fn overview(p: &Practice, puzzles: &[Puzzle]) -> Value {
         {"id":"builder","name":"Memory builder","description":"Retrieve a pattern on a later day","earned":p.cards.values().any(|c|c.box_level>=2)},
         {"id":"streak","name":"Finding a rhythm","description":"Practice on three consecutive days","earned":streak>=3}
     ]);
-    json!({"due":due,"queue":ids,"themes":themes.iter().map(|(name,(total,due,mastered))|json!({"name":name,"total":total,"due":due,"mastered":mastered})).collect::<Vec<_>>(),"week":week,"streak":streak,"today":p.days.get(&day).copied().unwrap_or([0,0]),"total":totals[0],"clean":totals[1],"cards":p.cards,"xp":p.xp,"today_xp":p.xp_days.get(&day).copied().unwrap_or(0),"daily_unique":daily_unique,"level":1+p.xp/150,"level_progress":p.xp%150,"achievements":achievements})
+    let mut result = json!({
+        "queue":ids, "week":week, "streak":streak, "today":p.days.get(&day).copied().unwrap_or([0,0]),
+        "total":totals[0], "clean":totals[1], "xp":p.xp, "today_xp":p.xp_days.get(&day).copied().unwrap_or(0),
+        "daily_unique":daily_unique, "level":1+p.xp/150, "level_progress":p.xp%150, "achievements":achievements
+    });
+    if !compact {
+        result["cards"] = json!(p.cards);
+    }
+    result
 }
 #[derive(Default, Deserialize)]
 pub struct QueueRequest {
+    #[serde(default)]
+    compact: bool,
     #[serde(default)]
     mode: String,
     #[serde(default)]
@@ -280,53 +310,72 @@ pub async fn summary(
     };
     let p = app.practice.lock().unwrap().selection_snapshot();
     let out = tokio::task::spawn_blocking(move || {
-    let pool_ready = app.puzzle_bank.ready();
-    let bank = app.puzzle_bank.snapshot();
-    let day = today();
-    let candidates = crate::puzzles::recommend(
-        &bank,
-        &personal,
-        &crate::puzzles::Selection {
-            practice: &p,
-            weaknesses: &weaknesses,
-            rating,
-            review: req.mode == "review",
-            focus: if req.focus.is_empty() {
-                "all"
-            } else {
-                &req.focus
+        let pool_ready = app.puzzle_bank.ready();
+        let bank = app.puzzle_bank.snapshot();
+        let mut themes = BTreeMap::<&str, ThemeProgress>::new();
+        let mut review_due = 0usize;
+        let mut missed = Vec::new();
+        let candidates = crate::puzzles::recommend(
+            &bank,
+            &personal,
+            &crate::puzzles::Selection {
+                practice: &p,
+                weaknesses: &weaknesses,
+                rating,
+                review: req.mode == "review",
+                focus: if req.focus.is_empty() {
+                    "all"
+                } else {
+                    &req.focus
+                },
             },
-        },
-    );
-    let mut out = overview(&p, &candidates);
-    out["pool_size"] = json!(bank.len() + personal.len());
-    out["pool_ready"] = json!(pool_ready);
-    out["fresh_mode"] = json!(req.mode != "review");
-    out["seen_count"] = json!(p.seen_positions.len());
-    out["candidates"] = json!(candidates);
-    out["weaknesses"] = json!(weaknesses);
-    let mut themes = BTreeMap::<String, (usize, usize, usize)>::new();
-    let mut positions = std::collections::HashSet::new();
-    for puzzle in personal.iter().chain(bank.iter()) {
-        if !positions.insert(&puzzle.position_key)
-            || p.excluded_positions.contains(&puzzle.position_key)
-        {
-            continue;
+            |puzzle, card, available, due| {
+                themes
+                    .entry(&puzzle.theme)
+                    .or_default()
+                    .count(card, available);
+                review_due += usize::from(due);
+                let unfinished = p.unfinished.get(&puzzle.id).copied();
+                if let Some(last) = unfinished.or_else(|| {
+                    card.filter(|c| matches!(c.outcome.as_str(), "retry" | "assisted" | "revealed"))
+                        .map(|c| c.last)
+                }) {
+                    missed.push((last, puzzle));
+                }
+            },
+        );
+        // Start with the oldest misses. Use at most five, even in a large
+        // library, and preserve the existing daily XP cap on every retry.
+        let mut out = overview(&p, &candidates, req.compact);
+        out["missed_count"] = json!(missed.len());
+        if missed.len() > 5 {
+            missed.select_nth_unstable_by_key(5, |(last, puzzle)| (*last, &puzzle.id));
+            missed.truncate(5);
         }
-        let t = themes.entry(puzzle.theme.clone()).or_default();
-        t.0 += 1;
-        let card = p.cards.get(&puzzle.id);
-        if crate::puzzles::available(puzzle, &p, rating, req.mode == "review", day) {
-            t.1 += 1;
-        }
-        if card.is_some_and(|c| c.box_level >= 3) {
-            t.2 += 1;
-        }
-    }
-    out["due"] = json!(themes.iter().filter(|(name, _)| req.focus.is_empty() || req.focus == "all" || **name == req.focus).map(|(_, t)| t.1).sum::<usize>());
-    out["themes"]=json!(themes.iter().map(|(name,(total,due,mastered))|json!({"name":name,"total":total,"due":due,"mastered":mastered})).collect::<Vec<_>>());
-    out
-    }).await.map_err(unavailable)?;
+        missed.sort_unstable_by_key(|(last, puzzle)| (*last, &puzzle.id));
+        out["missed"] = json!(missed.iter().map(|(_, p)| p).collect::<Vec<_>>());
+        out["pool_size"] = json!(bank.len() + personal.len());
+        out["pool_ready"] = json!(pool_ready);
+        out["fresh_mode"] = json!(req.mode != "review");
+        out["seen_count"] = json!(p.seen_positions.len());
+        out["candidates"] = json!(candidates);
+        out["weaknesses"] = json!(weaknesses);
+        out["review_due"] = json!(review_due);
+        out["due"] = json!(themes
+            .iter()
+            .filter(|(name, _)| req.focus.is_empty() || req.focus == "all" || **name == req.focus)
+            .map(|(_, t)| t.due)
+            .sum::<usize>());
+        out["themes"] = theme_results(
+            themes
+                .into_iter()
+                .map(|(name, stats)| (name.to_owned(), stats))
+                .collect(),
+        );
+        out
+    })
+    .await
+    .map_err(unavailable)?;
     Ok(Json(out))
 }
 #[derive(Deserialize)]
@@ -402,10 +451,10 @@ pub async fn start(
             done: false,
             recorded: false,
             revision: 0,
-            replies: HashMap::new(),
-            theme: puzzle.theme,
+            replies: VecDeque::new(),
+            opened: std::time::Instant::now(),
+            recall: None,
             reflected: false,
-            line: plan.line,
             target_turns: target_turns.max(1),
             choices: plan.choices,
         };
@@ -415,7 +464,15 @@ pub async fn start(
             return Err("seen:This position was already explored. Choosing a fresh one.".into());
         }
         if p.drills.len() >= 128 {
-            p.drills.clear();
+            // Prefer completed sessions. Cycling through a large batch should
+            // never invalidate every open tab or erase the latest response.
+            let oldest = p
+                .drills
+                .iter()
+                .min_by_key(|(_, d)| (!d.done, d.opened))
+                .map(|(id, _)| id.clone())
+                .unwrap();
+            p.drills.remove(&oldest);
         }
         p.seen_positions.insert(key, today());
         p.selection_nonce = p.selection_nonce.wrapping_add(1);
@@ -443,7 +500,22 @@ pub async fn start(
     Ok(Json(result))
 }
 fn describe(d: &Drill, pos: &Chess, session: &str) -> Value {
-    json!({"session":session,"revision":d.revision,"board":board(pos),"best":d.best.pv.first(),"turns":d.turns,"target_turns":d.target_turns,"good_choices":d.choices,"complete":d.done,"objective":if d.best.mate==Some(1){"Find checkmate"}else if d.best.mate.is_some_and(|n|n>0){"Keep the mating attack"}else{"Find a strong continuation"},"evidence":tactics::suggestion_facts(pos,&d.best),"helped":d.helped})
+    // After the final move the old PV starts on a different board. The
+    // learner's feedback and recall card are now the only relevant evidence.
+    let best = (!d.done).then_some(&d.best);
+    let objective = match best.and_then(|b| b.mate) {
+        Some(1) => "Find checkmate",
+        Some(n) if n > 0 => "Keep the mating attack",
+        _ if d.done => "Practice complete",
+        _ => "Find a strong continuation",
+    };
+    json!({
+        "session":session, "revision":d.revision, "board":board(pos),
+        "best":best.and_then(|b| b.pv.first()), "turns":d.turns,
+        "target_turns":d.target_turns, "good_choices":d.choices, "complete":d.done,
+        "objective":objective, "helped":d.helped,
+        "evidence":best.map(|b| tactics::suggestion_facts(pos,b)).unwrap_or_default()
+    })
 }
 // Search both sides of a move at equal depth. Preserve forced mates explicitly.
 pub fn acceptable(best: &Evaluation, after: &Evaluation, pos: &Chess) -> bool {
@@ -461,6 +533,61 @@ pub fn acceptable(best: &Evaluation, after: &Evaluation, pos: &Chess) -> bool {
     }
     (best.score + after.score).max(0) <= 60
 }
+// Daily predictions should make the learner compare plausible replies.
+// Keep the searched move, then prefer checks, captures, threats and rescues
+// over unrelated pawn pushes, without starting another engine search.
+fn prediction_choices(pos: &Chess, best: &str) -> Vec<Value> {
+    let us = pos.turn();
+    let board = pos.board();
+    let mut candidates = Vec::new();
+    for m in pos.legal_moves() {
+        let uci = shakmaty::uci::UciMove::from_standard(m).to_string();
+        if uci == best
+            || m.promotion()
+                .is_some_and(|role| role != shakmaty::Role::Queen)
+        {
+            continue;
+        }
+        let mut after = pos.clone();
+        after.play_unchecked(m);
+        let b = after.board();
+        let threatened =
+            |board: &shakmaty::Board, sq| !board.attacks_to(sq, !us, board.occupied()).is_empty();
+        let mut score = m.capture().map_or(0, crate::exchange::value);
+        if after.is_check() {
+            score += 250;
+        }
+        if m.is_promotion() {
+            score += 800;
+        }
+        if !m.is_castle() {
+            let value = crate::exchange::value(m.role());
+            if threatened(b, m.to()) && b.attacks_to(m.to(), us, b.occupied()).is_empty() {
+                score -= value;
+            } else if threatened(board, m.from().unwrap()) && !threatened(b, m.to()) {
+                score += value / 2;
+            }
+            let targets = b.attacks_from(m.to()) & b.by_color(!us);
+            score += targets
+                .into_iter()
+                .map(|sq| crate::exchange::value(b.role_at(sq).unwrap()))
+                .max()
+                .unwrap_or_default()
+                / 5;
+        }
+        candidates.push((score, uci));
+    }
+    candidates.sort_unstable_by(|a, b| b.cmp(a));
+    let mut choices = std::iter::once(best)
+        .chain(candidates.iter().map(|(_, u)| u.as_str()))
+        .take(3)
+        .map(|u| json!({"uci":u,"san":training::san(pos,u)}))
+        .collect::<Vec<_>>();
+    let shift = rand::random::<u8>() as usize % choices.len();
+    choices.rotate_left(shift);
+    choices
+}
+
 #[derive(Deserialize)]
 pub struct MoveRequest {
     uci: String,
@@ -483,7 +610,7 @@ pub async fn play(
                 "Practice session expired. Start this position again.",
             )
         })?;
-        if let Some(out) = d.replies.get(&req.request_id) {
+        if let Some((_, out)) = d.replies.iter().find(|(key, _)| key == &req.request_id) {
             return Ok(Json(out.clone()));
         }
         if d.done || d.revision != req.revision {
@@ -508,65 +635,84 @@ pub async fn play(
         let _permit = permit;
         let mut e = Engine::new()?;
         let mut evaluation = training::eval(&mut e, &after, 16)?;
-        let mut baseline=d.best.clone();
-        if !acceptable(&baseline,&evaluation,&after) && (baseline.pv.first()==Some(&req.uci) || (baseline.score+evaluation.score).abs()<180) {
-            baseline=training::eval(&mut e,&pos,19)?;
-            evaluation=training::eval(&mut e,&after,19)?;
+        let mut baseline = d.best.clone();
+        if !acceptable(&baseline, &evaluation, &after)
+            && (baseline.pv.first() == Some(&req.uci)
+                || (baseline.score + evaluation.score).abs() < 180)
+        {
+            baseline = training::eval(&mut e, &pos, 19)?;
+            evaluation = training::eval(&mut e, &after, 19)?;
         }
-        let accepted=acceptable(&baseline,&evaluation,&after);
-        let mut next = d.clone();
-        next.best=baseline.clone();
+        let accepted = acceptable(&baseline, &evaluation, &after);
+        let previous_revision = d.revision;
+        let mut next = d;
         next.revision += 1;
-            let mut reply = None;
-            let mut reply_choices = vec![];
-        let player_step = json!({"uci":req.uci,"fen":fen(&after)});
+        let mut reply = None;
+        let mut reply_choices = vec![];
+        let player_step = json!({
+            "uci":req.uci, "san":training::san(&pos,&req.uci), "fen":fen(&after)
+        });
         let explanation = training::describe(&pos, &req.uci, &baseline, &evaluation, 0, true);
         if accepted {
+            if next.turns == 0 {
+                next.recall = Some(crate::recall::build(&pos, &req.uci, &session)?);
+            }
             next.turns += 1;
-            if next.line.first()==Some(&req.uci) {next.line.remove(0);} else {next.line.clear();}
             next.done = next.turns >= next.target_turns || after.is_game_over();
             if !next.done {
-                if let Some(u) = evaluation.pv.first() {
-                        let mut choices=vec![u.clone()];
-                        for m in after.legal_moves() {let candidate=shakmaty::uci::UciMove::from_standard(m).to_string();if !choices.contains(&candidate){choices.push(candidate)}
-                        if choices.len()>=3{break}}
-                        for candidate in choices {reply_choices.push(json!({"uci":candidate,"san":training::san(&after,&candidate)}));}
-                        let shift=rand::random::<u8>()as usize%reply_choices.len();reply_choices.rotate_left(shift);
-                    let name = training::san(&after, u);
-                    training::play(&mut after, u)?;
-                    if next.line.first()==Some(u) {next.line.remove(0);} else {next.line.clear();}
-                    reply = Some(json!({"uci":u,"san":name,"fen":fen(&after)}));
+                let u = evaluation
+                    .pv
+                    .first()
+                    .ok_or("Engine returned no defensive move")?;
+                if next.turns == 1 {
+                    reply_choices = prediction_choices(&after, u);
                 }
+                let name = training::san(&after, u);
+                training::play(&mut after, u)?;
+                reply = Some(json!({"uci":u,"san":name,"fen":fen(&after)}));
             }
             next.done |= after.is_game_over();
             if !next.done {
-                let options=crate::puzzles::analyze(&mut e,&after,15)?;
+                let options = crate::puzzles::analyze(&mut e, &after, 15)?;
                 // Finish once the tactic is resolved, before drifting into routine or losing moves.
-                next.done = !crate::puzzles::meaningful(&options,&after);
-                if !next.done {next.best=options[0].clone();}
-
+                next.done = !crate::puzzles::meaningful(&options, &after);
+                if !next.done {
+                    next.best = options[0].clone();
+                }
             }
             next.fen = fen(&after);
         } else {
             // A changed engine recommendation must update the hint instead of trapping the user on it.
-            next.failed |= d.best.pv.first()!=Some(&req.uci);
+            next.failed |= next.best.pv.first() != Some(&req.uci);
+            next.best = baseline.clone();
         }
-        let current = position(&next.fen)?;
-        let mut out = describe(&next, &current, &session);
+        let current = if accepted { &after } else { &pos };
+        let mut out = describe(&next, current, &session);
         out["accepted"] = json!(accepted);
         out["player_step"] = player_step;
         out["reply_step"] = json!(reply);
-            out["reply_choices"] = json!(reply_choices);
+        out["reply_choices"] = json!(reply_choices);
         out["explanation"] = json!(explanation.explanation);
         out["feedback_evidence"] = json!(explanation.evidence);
-            out["assessment"]=json!({"grade":explanation.grade,"loss":explanation.loss,"before":explanation.eval_before,"after":explanation.eval_after});
-            if next.done {out["reflection"]=reflection(&next.theme,false);}
-        out["clean"] = json!(!next.failed && !next.helped);
+        out["assessment"] = json!({
+            "grade":explanation.grade, "loss":explanation.loss,
+            "before":explanation.eval_before, "after":explanation.eval_after
+        });
+        if next.done {
+            out["reflection"] = next.recall.as_ref().unwrap().question();
+        }
+        if !accepted {
+            out["retry"] = retry(&after, &baseline, &evaluation);
+        }
         let mut p = a.practice.lock().unwrap();
         let live = p.drills.get(&session).ok_or("Session expired")?;
-        if live.revision != d.revision {
+        if let Some((_, prior)) = live.replies.iter().find(|(key, _)| key == &req.request_id) {
+            return Ok(prior.clone());
+        }
+        if live.revision != previous_revision {
             return Err("Position changed while checking the move".into());
         }
+        let first_miss = next.failed && !live.failed;
         next.helped |= live.helped;
         next.recorded |= live.recorded;
         out["clean"] = json!(!next.failed && !next.helped);
@@ -584,12 +730,19 @@ pub async fn play(
             out["xp_earned"] = json!(earned);
             next.recorded = true;
         }
-        next.replies.insert(req.request_id, out.clone());
+        next.replies.push_back((req.request_id, out.clone()));
         if next.replies.len() > 40 {
-            next.replies.clear();
+            next.replies.pop_front();
         }
+        let keep_miss = first_miss && !next.recorded && !p.unfinished.contains_key(&next.id);
+        if keep_miss {
+            p.unfinished.insert(next.id.clone(), today());
+        }
+        let persist = next.done || keep_miss;
         p.drills.insert(session, next);
-        p.save()?;
+        if persist {
+            p.save()?;
+        }
         Ok::<_, String>(out)
     })
     .await
@@ -597,28 +750,54 @@ pub async fn play(
     .map_err(unavailable)?;
     Ok(Json(result))
 }
-fn reflection(theme: &str, answer: bool) -> Value {
-    let (question,correct,why)=match theme {
-        "Forks & double attacks"=>("What should your scan look for?","One move that attacks two valuable targets","Count the targets a move creates, then check the opponent's forcing replies before assuming you can win one."),
-        "Pins"=>("What makes an absolute pin restrict a piece?","Moving off the line would expose its king","Trace the attacker, the pinned piece, and the king. Then consider moves that stay on the line or remove the attacker."),
-        "King safety"|"Checkmate patterns"=>("What should you verify before calling an attack checkmate?","Every legal king escape, capture, and block","A check alone is not mate. Test all three defensive resources and notice which squares the attacking pieces cover."),
-        "Material & captures"=>("Before capturing, what should you calculate?","The opponent's recaptures and forcing replies","A capture is not automatically a gain. Compare the whole exchange, including checks and newly opened lines."),
-        "Endgame technique"=>("What deserves special attention with few pieces left?","King activity, pawn races, and promotion squares","Look at whether the kings can stop the pawns and whether a forcing move changes the race."),
-        _=>("How can you test a promising positional move?","Check forcing replies, then compare the resulting activity","A useful plan must survive checks, captures, and threats. Compare the position after your opponent responds."),
-    };
-    let mut options = vec![
-        correct,
-        "Only the material count before the move",
-        "The move that looks most natural at first glance",
-    ];
-    let shift = theme.len() % 3;
-    options.rotate_left(shift);
-    if answer {
-        json!({"correct":correct,"why":why})
-    } else {
-        json!({"question":question,"options":options})
+// Explain only the failed branch. Keep the solution out of the retry prompt.
+fn retry(after: &Chess, best: &Evaluation, reply: &Evaluation) -> Value {
+    if after.is_stalemate() {
+        return json!({"text":"That leaves no move and no check. It’s stalemate."});
     }
+    let Some(uci) = reply.pv.first() else {
+        return json!({"text":"That leads to a draw. Look for a way to keep playing."});
+    };
+    let mut board = after.clone();
+    let Ok(m) = training::play(&mut board, uci) else {
+        return Value::Null;
+    };
+    let actor = tactics::name(m.role());
+    let to = m.to();
+    let text = if board.is_checkmate() {
+        format!("The {actor} can checkmate you on {to}.")
+    } else if best.mate == Some(1) {
+        if after.is_check() && m.role() == shakmaty::Role::King {
+            format!("The king can escape to {to}. Which move covers that exit?")
+        } else if !after.is_check() {
+            "That leaves the king out of check. Can you finish in one move?".into()
+        } else if m.is_capture() {
+            format!("The {actor} can take the checking piece on {to}.")
+        } else {
+            format!("The {actor} can block on {to}.")
+        }
+    } else if let Some(victim) = m.capture() {
+        format!(
+            "The {actor} can take your {}{}.",
+            tactics::name(victim),
+            if m.is_en_passant() {
+                " en passant".to_string()
+            } else {
+                format!(" on {to}")
+            }
+        )
+    } else if m.is_castle() {
+        "Your opponent has time to castle. Look for a more forcing move.".into()
+    } else if board.is_check() {
+        format!("Moving the {actor} to {to} gives check. Can you prevent it?")
+    } else if after.is_check() {
+        format!("The {actor} can answer the check on {to}.")
+    } else {
+        format!("The {actor} can move to {to}. Look for a stronger continuation.")
+    };
+    json!({"text":text,"reply":tactics::continuation(after, std::slice::from_ref(uci),false).first()})
 }
+
 #[derive(Deserialize)]
 pub struct ReflectionRequest {
     answer: String,
@@ -639,17 +818,15 @@ pub async fn reflect(
             "Complete the continuation first",
         ));
     }
-    let options = reflection(&d.theme, false);
-    if !options["options"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|o| o.as_str() == Some(&req.answer))
-    {
+    let card = d
+        .recall
+        .as_ref()
+        .ok_or_else(|| bad("No recall question for this drill"))?;
+    if !card.allows(&req.answer) {
         return Err(bad("Choose one of the listed answers"));
     }
-    let solution = reflection(&d.theme, true);
-    let correct = solution["correct"].as_str() == Some(&req.answer);
+    let correct = card.correct == req.answer;
+    let response = json!({"correct":correct,"explanation":card.why,"answer":card.correct});
     let record = !d.reflected;
     d.reflected = true;
     let id = d.id.clone();
@@ -661,6 +838,7 @@ pub async fn reflect(
             card.recall_wrong += 1;
             card.box_level = 0;
             card.due = today() + 1;
+            p.unfinished.insert(id.clone(), today());
         }
         if correct && p.recall_rewarded.get(&id) != Some(&today()) {
             p.recall_rewarded.insert(id, today());
@@ -669,9 +847,7 @@ pub async fn reflect(
         }
         p.save().map_err(unavailable)?;
     }
-    Ok(Json(
-        json!({"correct":correct,"explanation":solution["why"],"answer":solution["correct"]}),
-    ))
+    Ok(Json(response))
 }
 #[derive(Deserialize)]
 pub struct HelpRequest {
@@ -690,22 +866,58 @@ pub async fn help(
         .drills
         .get_mut(&session)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Practice session expired"))?;
+    if d.done {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "This puzzle is already complete",
+        ));
+    }
     d.helped = true;
     let id = d.id.clone();
     let record = req.kind == "reveal" && !d.recorded;
     if record {
         d.recorded = true;
     }
-    let out = json!({"best":d.best.pv.first(),"line":training::line(&position(&d.fen).map_err(bad)?,&d.best.pv),"evidence":tactics::suggestion_facts(&position(&d.fen).map_err(bad)?,&d.best)});
+    let pos = position(&d.fen).map_err(bad)?;
+    let best = d.best.pv.first().ok_or_else(|| bad("No moves available"))?;
+    let out = json!({"best":best, "clue":crate::recall::clue(&pos,best).map_err(bad)?,
+        "line":training::line(&pos,&d.best.pv),"evidence":tactics::suggestion_facts(&pos,&d.best)});
     if record {
         p.finish(&id, "revealed");
+        p.save().map_err(unavailable)?;
+    } else if !d.recorded && !p.unfinished.contains_key(&id) {
+        p.unfinished.insert(id, today());
+        p.save().map_err(unavailable)?;
     }
-    p.save().map_err(unavailable)?;
     Ok(Json(out))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn predictions_keep_the_best_reply_and_include_a_material_threat() {
+        let pos = position("3r3k/6pp/8/8/8/3N4/P7/6K1 b - - 1 12").unwrap();
+        let answers = prediction_choices(&pos, "h8g8");
+        let moves: std::collections::HashSet<_> =
+            answers.iter().map(|a| a["uci"].as_str().unwrap()).collect();
+        assert_eq!(moves.len(), 3);
+        assert!(moves.contains("h8g8") && moves.contains("d8d3"));
+        for u in moves {
+            training::play(&mut pos.clone(), u).unwrap();
+        }
+    }
+    #[test]
+    fn a_clean_retry_clears_the_miss_without_extra_xp_or_same_day_mastery() {
+        let mut p = Practice::default();
+        p.unfinished.insert("fork".into(), today());
+        assert_eq!(p.finish("fork", "assisted"), 10);
+        assert!(p.unfinished.is_empty());
+        assert_eq!(p.finish("fork", "clean"), 0);
+        assert_eq!(p.cards["fork"].outcome, "clean");
+        assert_eq!(p.cards["fork"].box_level, 0);
+        assert!(overview(&p, &[], true).get("cards").is_none());
+        assert_eq!(overview(&p, &[], false)["cards"]["fork"]["attempts"], 2);
+    }
     #[test]
     fn rewards_are_for_distinct_daily_retrievals() {
         let mut p = Practice::default();

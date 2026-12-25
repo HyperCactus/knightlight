@@ -164,6 +164,9 @@ function expected(games) {
     assert.deepEqual(await page.locator("#review-select option").evaluateAll(options => options.map(o => Number(o.value))), [2, 0, 1, 3, 4]);
     const sourceOrder = await page.evaluate(() => data.games.map(g => g.date));
     assert.deepEqual(sourceOrder, ["2026.11.06", "2026.10.23", "2026.11.20", "2026.10.09", "????.??.??"], "Sorting must preserve game IDs");
+    assert.deepEqual(await page.evaluate(() =>
+      ["1858.??.??", "2026.11.??", "????.??.??"].map(displayGameDate)
+    ), ["1858", "2026.11", "Date unknown"]);
     const mixedOrder = await page.evaluate(() => reviewLibraryEntries([
       { date: "2026.11.21", played_at: "2026-11-21T00:30:00+10:00" },
       { date: "2026.11.21", tags: { UTCDate: "2026.11.20", UTCTime: "16:00:00" } },
@@ -324,9 +327,11 @@ function expected(games) {
     if (await page.locator('#game-over-dialog').evaluate(dialog => dialog.open))
       await page.locator('#result-back-board').click();
     await page.locator('[data-page="games"]').click();
+    // Both records must postdate the live bot game saved earlier in this test.
+    const batchYear = Math.max(2027, new Date().getUTCFullYear() + 1);
     await page.locator("#pgn-files").setInputFiles({
       name: "two-more.pgn", mimeType: "application/x-chess-pgn",
-      buffer: Buffer.from(pgn("2026.11.19", 1500, "Older batch game") + pgn("2026.11.22", 1700, "Newest batch game")),
+      buffer: Buffer.from(pgn(batchYear + ".11.19", 1500, "Older batch game") + pgn(batchYear + ".11.22", 1700, "Newest batch game")),
     });
     await page.waitForFunction(() => document.querySelector("#library-status").textContent.includes("2 imported") && data.games[gameIndex].event === "Newest batch game");
     assert.equal(await page.locator("#review-select option").count(), 11);

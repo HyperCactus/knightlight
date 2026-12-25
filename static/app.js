@@ -36,7 +36,7 @@ let puzzleVersion = 0,
   undoFen = null;
 let level = preferences.botLevel;
 const boards = Object.fromEntries(
-  ["puzzle", "play", "game"].map((n) => [
+  ["puzzle", "play", "game", "opening", "endgame"].map((n) => [
     n,
     {
       fen: startFen,
@@ -51,8 +51,9 @@ const boards = Object.fromEntries(
     },
   ]),
 );
-async function api(path, body) {
+async function api(path, body, signal) {
   const r = await fetch("/api/" + path, {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -98,7 +99,8 @@ function renderBoard(name) {
   const boardControl = $("#" + name + "-flip");
   if (boardControl) {
     const returning =
-      typeof visualLesson !== "undefined" && visualLesson?.name === name;
+      (typeof visualLesson !== "undefined" && visualLesson?.name === name) ||
+      (name === "play" && Boolean(coachPreview));
     const predicting = name === "puzzle" && Boolean(pendingPrediction);
     boardControl.dataset.action = predicting
       ? "reply"
@@ -168,7 +170,7 @@ function renderBoard(name) {
         (s.lastMove?.includes(sq) ? " last-move" : "") +
         (s.hint === sq ? " hinted" : "") +
         (s.wrong === sq ? " wrong" : "") +
-        (s.evidence?.squares?.includes(sq) ? " fact-square" : "") +
+        (s.evidence?.squares?.includes(sq) || (s.hint && s.clueSquares?.includes(sq)) ? " fact-square" : "") +
         (s.evidence?.arrows?.some((a) => a.from === sq) ? " fact-source" : "") +
         (s.evidence?.arrows?.some((a) => a.to === sq && a.kind === "control")
           ? " fact-control"
@@ -248,6 +250,7 @@ function renderBoard(name) {
   }
   drawEvidenceOverlay(name);
   renderAssist(name);
+  if (name === "endgame") renderMoveMap();
   if (name !== "game" && !s.explicitMotion) {
     const move = boardTransition(previousFen, s.fen);
     if (move) animateBoardMove(name, previousFen, s.fen, move);
@@ -271,17 +274,30 @@ function applyBoard(name, result) {
   });
   renderBoard(name);
 }
-function message(name, text, tone = "") {
+function message(name, text, tone = "", boardPrompt = "") {
   const el = $("#" + name + "-message");
   el.textContent = text;
   el.className = "message " + tone;
-  if (name === "puzzle") updatePuzzleFeedback();
+  if (name === "puzzle") {
+    el.dataset.boardPrompt = boardPrompt;
+    updatePuzzleFeedback();
+  }
+}
+function playerTurnLabel() {
+  return (boards.play.playerSide === "black" ? "Black" : "White") + " to move · You";
 }
 function canInteract(name) {
+  if (name === "endgame") return typeof endgameSession !== "undefined" &&
+    endgameSession?.phase === "move" && !boards.endgame.busy;
+  if (name === "opening")
+    return typeof openingSession !== "undefined" &&
+      openingSession?.phase === "move" && !boards.opening.busy;
   if (name === "game")
     return (
-      typeof opponentChallenge !== "undefined" &&
-      opponentChallenge?.phase === "solving" &&
+      ((typeof opponentChallenge !== "undefined" &&
+        opponentChallenge?.phase === "solving") ||
+        (typeof exploration !== "undefined" && !!exploration &&
+          !exploration.waiting && !boards.game.outcome)) &&
       !boards.game.busy &&
       !visualLesson
     );
@@ -300,7 +316,7 @@ function canInteract(name) {
         playTransition ||
         gameFinished ||
         coachPreview ||
-        boards.play.turn !== "white")
+        boards.play.turn !== (boards.play.playerSide || "white"))
     )
   );
 }
@@ -336,7 +352,12 @@ async function choosePromotion(moves, turn) {
 }
 async function movePiece(name, from, to) {
   if (!canInteract(name)) return;
-  if (name === "game") return playPerspectiveMove(from, to);
+  if (name === "endgame") return playEndgame(from, to);
+  if (name === "opening") return playOpening(from, to);
+  if (name === "game")
+    return typeof exploration !== "undefined" && exploration
+      ? playExploreMove(from, to)
+      : playPerspectiveMove(from, to);
   const s = boards[name],
     moves = s.legal.filter(
       (m) => m.slice(0, 2) === from && m.slice(2, 4) === to,
@@ -422,13 +443,18 @@ function clickSquare(name, sq) {
     return;
   }
   if (s.legal.some((m) => m.slice(0, 2) === sq)) {
+    if (s.evidence?.inline) s.evidence = null;
     s.selected = sq;
     renderBoard(name);
-  } else if (s.selected)
-    message(name, "Choose a marked square to move, or select another piece.");
+  } else if (s.selected) {
+    const prompt = "Choose a marked square to move, or select another piece.";
+    if (name === "opening") $("#opening-feedback").textContent = prompt;
+    else if (name === "endgame") $("#endgame-cue").textContent = prompt;
+    else message(name, prompt);
+  }
 }
 // Pointer events support mouse dragging and touch without relying on browser-native image dragging.
-for (const name of ["puzzle", "play", "game"]) {
+for (const name of ["puzzle", "play", "game", "opening", "endgame"]) {
   const el = $("#" + name + "-board");
   let drag = null;
   el.addEventListener("pointerdown", (e) => {
@@ -501,12 +527,17 @@ for (const name of ["puzzle", "play", "game"]) {
   el.addEventListener("dragstart", (e) => e.preventDefault());
 }
 let botRequestId = 0;
+$("#retry-bot").onclick = () => {
+  if (!botBusy && !boards.play.busy && !gameFinished && !playTransition &&
+      boards.play.turn !== (boards.play.playerSide || "white")) botTurn();
+};
 async function botTurn() {
   const request = ++botRequestId,
     session = sessionId;
   const stale = () =>
     request !== botRequestId || session !== sessionId || gameFinished;
   botBusy = true;
+  $("#retry-bot").hidden = true;
   $("#new-game").disabled = true;
   $("#take-back").disabled = true;
   $("#play-turn").textContent = "Your opponent is thinking…";
@@ -552,12 +583,13 @@ async function botTurn() {
     });
     const before = s.fen;
     if (stale()) return;
+    if (!practiceStartedAt) practiceStartedAt = new Date().toISOString();
     playedMoves.push(m);
     Object.assign(s, result, {
       lastMove: [m.slice(0, 2), m.slice(2, 4)],
       badge:
         $("#coach-enabled").checked &&
-        lastCoach?.uci === playedMoves[playedMoves.length - 2]
+        lastCoach && lastCoach.uci === playedMoves[playedMoves.length - 2]
           ? { square: lastCoach.uci.slice(2, 4), grade: lastCoach.grade }
           : null,
     });
@@ -579,20 +611,26 @@ async function botTurn() {
       " · " +
       reply.rating.toLocaleString();
     if (!finish(result)) {
-      if (!$("#coach-enabled").checked)
+      if (playedMoves.length === 1) {
+        const piece = pieceNames[placement(before)[m.slice(0, 2)].toLowerCase()];
+        message("play", `You’re Black. White moved a ${piece} to ${m.slice(2, 4)}.`);
+        $("#coach-explanation").textContent = "Look for a way to contest the center and bring a piece into play.";
+        updateRatingControl();
+      } else if (!$("#coach-enabled").checked || $("#play-message").classList.contains("error")) {
         message("play", "Your turn. Click or drag a piece.");
-      $("#play-turn").textContent = "White to move · You";
+      } else if (lastCoach && !shouldAutoCoach(lastCoach)) {
+        $("#coach-explanation").textContent = quietTurn(lastCoach);
+      }
+      $("#play-turn").textContent = playerTurnLabel();
     }
     updateOpening();
     persistBoard();
     if (!gameFinished) autoSavePractice();
   } catch (e) {
     if (stale()) return;
-    message(
-      "play",
-      "The bot couldn’t reply. Use “Take back” to retry.",
-      "error",
-    );
+    $("#retry-bot").hidden = false;
+    $("#play-turn").textContent = "Waiting for your opponent";
+    message("play", "Your opponent couldn’t move. Try again from this position.", "error");
   } finally {
     if (request !== botRequestId || session !== sessionId) return;
     botBusy = false;
@@ -606,6 +644,7 @@ function finish(result) {
   if (!result.outcome) return false;
   if (gameFinished && completedGame?.session === sessionId) return true;
   const outcome = result.outcome;
+  pendingCoachHint?.abort();
   botRequestId++;
   botBusy = false;
   boards.play.busy = false;
@@ -615,6 +654,7 @@ function finish(result) {
     Object.assign(boards.play, coachPreview);
     coachPreview = null;
   }
+  $("#retry-bot").hidden = true;
   boards.play.outcome = outcome;
   const completed = (completedGame = { session: sessionId, outcome });
   gameFinished = true;
@@ -646,8 +686,16 @@ function finish(result) {
   return true;
 }
 
-function navigate(page) {
+function navigate(page, source = null) {
   if (!document.querySelector("#" + page)?.classList.contains("page")) return;
+  if (page !== "play") {
+    pendingCoachHint?.abort();
+    if (coachPreview) returnToBoard("play");
+  }
+  rememberSection(page);
+  const section = ["openings", "endgames"].includes(page) ? "puzzles" : page;
+  if (typeof closeEndgame === "function") closeEndgame();
+  if (typeof closeOpening === "function") closeOpening();
   document.documentElement.dataset.view = page;
   if (page !== "games" && typeof stopReviewPlayback === "function")
     stopReviewPlayback();
@@ -656,32 +704,40 @@ function navigate(page) {
     .querySelectorAll(".page,.nav")
     .forEach((e) => e.classList.remove("active"));
   $("#" + page).classList.add("active");
-  document.querySelector(`[data-page="${page}"]`).classList.add("active");
+  if (typeof overviewEntered === "function") overviewEntered(page);
+  document.querySelector(`[data-page="${section}"]`).classList.add("active");
   document
     .querySelectorAll(".nav")
     .forEach((e) =>
       e.setAttribute(
         "aria-current",
-        e.dataset.page === page ? "page" : "false",
+        e.dataset.page === section ? "page" : "false",
       ),
     );
   stopSpeech();
-  if (page !== "puzzles") cancelPrediction();
+  if (page !== "puzzles") {
+    practiceSelection++;
+    cancelPrediction();
+  }
   if (typeof syncPracticePoolRefresh === "function") syncPracticePoolRefresh();
   if (page === "puzzles") {
     refreshPractice();
     if (typeof announcePuzzle === "function") announcePuzzle();
   }
+  if (page === "openings") openOpening(source);
+  if (page === "endgames") openEndgame(source);
   if (page === "games") {
     poll(); // Include games imported from another window since the last visit.
-    replay();
+    replay({ narrate: !source?.decision });
   }
   $("#title").textContent = {
     overview: "Your next good move.",
-    puzzles: "The training room.",
-    play: "Time to play.",
-    games: "Your games, collected.",
-    settings: "Make it yours.",
+    puzzles: "Training",
+    openings: "Opening practice.",
+    endgames: "Endgame practice.",
+    play: "Play & coach",
+    games: "Game review",
+    settings: "Settings",
   }[page];
   if (typeof syncPlayStats === "function") syncPlayStats();
 }
@@ -697,7 +753,9 @@ $("#hero-puzzles").onclick = () => navigate("puzzles");
 $("#overview-games").onclick = () => navigate("games");
 async function showPuzzle() {
   if (boards.puzzle.busy) return;
+  const selection = practiceSelection;
   await refreshPractice(true);
+  if (selection !== practiceSelection && (dailyMode || puzzleTest || currentPuzzle)) return;
   const ids = filteredIds();
   if (ids.length) await startPosition(ids[0]);
   else {
@@ -708,16 +766,21 @@ async function showPuzzle() {
     $("#hint").disabled = $("#solution").disabled = true;
   }
 }
-$("#next-puzzle").onclick = () => nextTrainingPosition();
-$("#hint").onclick = () => drillHelp(false);
-$("#solution").onclick = () => drillHelp(true);
-for (const n of ["puzzle", "play"])
+$("#next-puzzle").onclick = event => runButtonAction(event.currentTarget, nextTrainingPosition);
+$("#hint").onclick = event => runButtonAction(event.currentTarget, () => drillHelp(false));
+$("#solution").onclick = () => {
+  if (hintStep === 1 && activeDrill?.clue && !boards.puzzle.arrow) {
+    message("puzzle", activeDrill.clue);
+    if (voiceEnabled) speakText(activeDrill.clue);
+  } else drillHelp(true);
+};
+for (const n of ["puzzle", "play", "opening", "endgame"])
   $("#" + n + "-flip").onclick = () => {
     if (n === "puzzle" && pendingPrediction) {
       cancelPrediction();
       return;
     }
-    if (visualLesson?.name === n) {
+    if (visualLesson?.name === n || (n === "play" && coachPreview)) {
       returnToBoard(n);
       return;
     }
@@ -742,15 +805,17 @@ $("#take-back").onclick = async () => {
       completedGame = null;
       $("#game-result").hidden = true;
     }
+    $("#retry-bot").hidden = true;
     applyBoard("play", position);
     playedMoves = playedMoves.slice(0, undoMoves);
     undoFen = null;
     gameFinished = false;
     lastCoach = null;
     updateOpening();
-    persistBoard();
+    if (!playedMoves.length) localStorage.removeItem("chess-active-game");
+    else persistBoard();
     message("play", "Move taken back. Try another idea.");
-    $("#play-turn").textContent = "White to move · You";
+    $("#play-turn").textContent = playerTurnLabel();
     restored = true;
   } catch (error) {
     toast("Could not take back the move. " + error.message);
@@ -810,19 +875,20 @@ let libraryDataVersion = 0;
 function update(d) {
   libraryDataVersion++;
   const first = !data;
+  const sideChanged = data?.games[gameIndex] && d.games[gameIndex] &&
+    playerInGame(data.games[gameIndex], data.player) !== playerInGame(d.games[gameIndex], d.player);
   data = d;
-  $("#username").textContent = d.player;
+  $("#username").textContent = d.player || "You";
   $("#stat-games").textContent = d.games.length;
   let w = 0,
     l = 0,
     dr = 0;
   for (const g of d.games) {
+    const player = playerInGame(g, d.player);
+    const white = g.white.toLowerCase() === player;
+    if (!white && g.black.toLowerCase() !== player) continue;
     if (g.result === "1/2-1/2") dr++;
-    else if (
-      (g.white === d.player && g.result === "1-0") ||
-      (g.black === d.player && g.result === "0-1")
-    )
-      w++;
+    else if (g.result === (white ? "1-0" : "0-1")) w++;
     else if (g.result === "1-0" || g.result === "0-1") l++;
   }
   $("#stat-record").textContent = `${w} / ${dr} / ${l}`;
@@ -843,27 +909,18 @@ function update(d) {
   if (ordered.length)
     $("#insight-text").textContent =
       `Start with ${ordered[0][0].toLowerCase()}: ${ordered[0][1]} positions from your games are ready to practice. Select a piece to see its legal moves, or ask for a visual hint when you get stuck.`;
-  if (first) {
-    d.games.forEach((g, i) => {
-      const b = document.createElement("button");
-      b.className = "game-row";
-      b.dataset.gameIndex = String(i);
-      b.textContent = `${g.white} vs ${g.black}`;
-      const small = document.createElement("small");
-      small.textContent = `${g.date} · ${g.result} · ${g.event}`;
-      b.append(small);
-      b.onclick = () => {
-        gameIndex = i;
-        replayPly = 0;
-        boards.game.flip = g.black === d.player;
-        replay();
-      };
-      $("#game-list").append(b);
-    });
-    if (d.games.length) replay();
+  if (first && d.games.length) replay();
+  if (sideChanged) {
+    perspectivePlans.delete(gameIndex);
+    if ($("#games").classList.contains("active")) stopReviewPlayback();
+    currentReview = null;
+    replay({ narrate: false });
   }
   if (!currentPuzzle && d.puzzles.length) showPuzzle();
   syncLibrary();
+  if (typeof syncLatestGame === "function") syncLatestGame();
+  if (typeof syncQuickAccess === "function") syncQuickAccess();
+  refreshInsights();
   refreshProfile();
   refreshPractice();
 }
@@ -872,6 +929,7 @@ let pollTimer = null,
 async function poll() {
   if (pollInFlight) return;
   clearTimeout(pollTimer);
+  pollTimer = null;
   pollInFlight = true;
   const version = libraryDataVersion;
   try {
@@ -894,12 +952,16 @@ async function poll() {
   }
 }
 $("#bot-level").textContent = "ADAPTIVE · LEARNING YOUR LEVEL";
-Promise.all(["play", "puzzle", "game"].map((n) => setBoard(n, startFen)))
-  .then(async () => {
+// Board rendering and saved games depend on the lesson, review and play scripts.
+// A fast loopback response can arrive before those scripts have executed.
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    await Promise.all(["play", "puzzle", "game"].map((n) => setBoard(n, startFen)));
     await restoreGame();
     await poll();
-  })
-  .catch(() => {
+  } catch (error) {
+    console.error("Board startup failed", error);
     $("#analysis-status").textContent =
       "Could not load the boards. Refresh to reconnect.";
-  });
+  }
+}, { once: true });

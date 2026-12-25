@@ -1,0 +1,819 @@
+/* Keep a complete position and the primary controls in the same glance. */
+:is([data-view="games"], [data-view="play"], [data-view="puzzles"], [data-view="openings"], [data-view="endgames"]) main {
+  max-width: 1510px;
+  padding-top: 14px;
+}
+:is([data-view="games"], [data-view="play"], [data-view="puzzles"], [data-view="openings"], [data-view="endgames"]) header {
+  min-height: 46px;
+  margin-bottom: 14px;
+}
+:is([data-view="games"], [data-view="play"], [data-view="puzzles"], [data-view="openings"], [data-view="endgames"])
+  header
+  .eyebrow,
+:is(#games, #puzzles, #play) .page-intro,
+#puzzles .learning-status {
+  display: none;
+}
+:is(#games, #puzzles, #play) .player-strip {
+  height: 50px;
+  margin-bottom: 8px;
+}
+#play .player-strip {
+  height: 64px;
+}
+#play .match-settings {
+  margin-bottom: 12px;
+}
+#play .match-settings > summary {
+  padding-block: 8px;
+  min-height: 46px;
+}
+#play .match-settings > summary small {
+  display: inline;
+  margin-left: 12px;
+}
+#puzzles .training-hub {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(155px, 220px) 124px auto auto;
+  position: relative;
+  padding: 11px 16px;
+  gap: 12px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+#puzzles .training-hub > div:first-child {
+  gap: 0;
+}
+#puzzles .training-hub > label:first-of-type {
+  font-size: 0;
+  gap: 0;
+}
+#puzzles .training-hub select {
+  max-width: 100%;
+  width: 100%;
+  font-size: 14px;
+  min-height: 44px;
+}
+#puzzles .training-hub .prediction-toggle {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+#puzzles .session-meter {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  width: 100%;
+}
+#puzzles .training-hub button {
+  min-height: 44px;
+}
+#puzzles .coach-identity,
+#play .coach-identity {
+  margin-bottom: 8px;
+  padding-bottom: 12px;
+}
+#puzzles .training-coach,
+#play .coach-panel,
+#games .coach-panel {
+  padding: 18px;
+}
+.training-coach .panel-heading,
+.coach-panel .panel-heading {
+  margin: 0;
+}
+.training-coach .puzzle-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.puzzle-actions button {
+  padding: 8px 5px;
+  font-size: 14px;
+  min-height: 46px;
+}
+#puzzle-coach-stage {
+  height: 306px;
+}
+#puzzle-coach-stage .coach-stage-content {
+  scrollbar-gutter: auto;
+}
+#puzzle-message {
+  line-height: 1.45;
+}
+#puzzle-source {
+  color: var(--accent);
+}
+#puzzles[data-test] .drill-steps {
+  visibility: hidden;
+}
+#puzzles[data-test] #puzzle-coach-stage .drill-objective {
+  display: none;
+}
+#puzzles[data-test] .training-hub select {
+  opacity: 0.8;
+}
+#puzzles[data-test] #training-test {
+  color: var(--ink);
+  background: var(--surface2);
+}
+#retry-reply {
+  margin-top: 12px;
+  color: var(--gold);
+}
+#test-results {
+  max-width: 560px;
+  margin: 14px auto;
+}
+#test-results > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.test-clean strong {
+  color: var(--accent);
+}
+.test-missed strong {
+  color: var(--gold);
+}
+#session-complete:not([hidden]) ~ .workspace {
+  display: none;
+}
+#session-complete {
+  padding: 28px 18px;
+  text-align: center;
+}
+#session-complete button {
+  margin: 4px;
+}
+.reflection-option.correct:disabled {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.review-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.review-tools .review-picker,
+.review-tools .library-toolbar {
+  margin: 0;
+  min-width: 0;
+}
+.review-tools .review-picker select {
+  min-width: 0;
+  max-width: none;
+  width: 100%;
+}
+.review-tools :is(select, button, a.download-link) {
+  min-height: 46px;
+  padding: 9px 14px;
+  font-size: 14px;
+}
+.review-tools .library-toolbar {
+  display: flex;
+  gap: 8px;
+}
+#library-status:empty {
+  display: none;
+}
+.review-tools .import-details {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#games .review-journey {
+  margin: 0;
+  padding: 10px 14px;
+  gap: 8px;
+}
+#guided-caption {
+  font-size: 13px;
+  height: 3.1em;
+  margin-top: 0;
+}
+#games .review-summary {
+  padding: 9px;
+}
+#games .review-summary strong {
+  line-height: 1.15;
+}
+#games .review-transport {
+  margin: 10px 0;
+  padding: 12px;
+}
+.review-position-caption {
+  margin-bottom: 8px;
+}
+.review-scrubber {
+  margin-top: 4px;
+}
+#games .review-story {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  margin: 0;
+}
+#games .story-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 12px;
+  text-align: left;
+  gap: 10px;
+  align-items: center;
+}
+#games .story-card strong {
+  font-size: 16px;
+}
+#games .story-card small {
+  display: none;
+}
+#games .coach-column {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#games.second-active
+  :is(
+    .move-panel,
+    #review-story,
+    .eval-chart,
+    .chart-legend,
+    .eval-rail,
+    .review-summary,
+    #review-opening,
+    #review-lesson,
+    .review-scrubber,
+    .review-key-controls,
+    #review-ply,
+    #variation
+  ) {
+  visibility: hidden;
+}
+#games.second-active .review-summary {
+  display: none;
+}
+#games.second-active .review-journey {
+  display: none;
+}
+#games.second-active .actions {
+  display: none;
+}
+#games.second-active .panel-heading .eyebrow {
+  color: var(--gold);
+}
+#games.second-active .perspective-card {
+  gap: 6px;
+}
+#games.second-active .perspective-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+#games.second-active .perspective-actions button {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+}
+#games.second-active #game-coach-stage {
+  height: 320px;
+}
+#games.second-active .perspective-copy {
+  font-size: 16px;
+}
+.study-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+.study-path {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  text-align: left;
+  color: var(--ink);
+}
+.study-path:hover {
+  background: var(--surface2);
+  border-color: var(--accent);
+}
+.study-path strong {
+  font-size: 18px;
+}
+.study-path small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 4px;
+}
+.study-path > span:last-child {
+  font-size: 21px;
+  color: var(--muted);
+}
+.study-mark {
+  font:
+    27px "DM Serif Display",
+    serif;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+}
+#overview-due .study-mark {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+@media (min-width: 1001px) {
+  .workspace {
+    --column: clamp(390px, calc(100dvh - 268px), 660px);
+    grid-template-columns: minmax(0, min(55%, var(--column))) minmax(0, 1fr);
+    max-width: calc(var(--column) + 640px);
+    margin-inline: auto;
+  }
+  #games .workspace {
+    --column: clamp(390px, calc(100dvh - 277px), 660px);
+  }
+  #play .workspace {
+    --column: clamp(390px, calc(100dvh - 325px), 660px);
+  }
+  #play .actions {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+  }
+  #play .actions button {
+    flex: 1;
+  }
+  .board-column {
+    top: 10px;
+  }
+  .board-footer {
+    min-height: 44px;
+    margin-block: 4px;
+  }
+  #games .board-note {
+    margin-bottom: 0;
+  }
+}
+@media (max-width: 1130px) {
+  #puzzles .training-hub {
+    grid-template-columns: minmax(0, 1fr) minmax(125px, 190px) auto auto;
+  }
+  #puzzles .training-hub .prediction-toggle {
+    display: none;
+  }
+  .review-tools :is(button, a.download-link) {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 1000px) {
+  .workspace {
+    max-width: 660px;
+    margin-inline: auto;
+  }
+  #puzzles .training-hub {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 8px;
+    gap: 6px;
+  }
+  #puzzles .training-hub > div:first-child {
+    display: none;
+  }
+  #puzzles .training-hub > label:first-of-type,
+  #puzzles .training-hub > #training-daily,
+  #puzzles .training-hub > #training-test {
+    grid-row: 1;
+    grid-column: auto;
+  }
+  #puzzles .training-hub :is(button, select) {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  #puzzles .training-hub select {
+    min-width: 0;
+  }
+  #puzzles .training-coach {
+    display: flex;
+    flex-direction: column;
+  }
+  #puzzles .puzzle-actions {
+    order: -2;
+    margin: 0 0 6px;
+  }
+  #puzzles #retry-reply {
+    order: -1;
+    margin: 6px 0;
+  }
+  #puzzles .training-coach .coach-identity {
+    display: none;
+  }
+  .study-paths {
+    grid-template-columns: 1fr;
+  }
+  .review-tools {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .review-tools .library-toolbar {
+    grid-column: 1 / -1;
+    gap: 6px;
+  }
+  .review-tools .library-toolbar > :is(a.download-link, button) {
+    flex: 1;
+    padding-inline: 5px;
+    justify-content: center;
+    font-size: 12px;
+    min-height: 40px;
+  }
+  #games .review-journey {
+    flex-direction: row;
+  }
+  [data-view="games"] aside .brand {
+    display: none;
+  }
+  #games .review-transport {
+    padding: 8px;
+  }
+  .review-position-caption {
+    flex-direction: row;
+    align-items: center;
+    line-height: 1.25;
+  }
+  .review-position-caption > span {
+    text-align: right;
+    font-size: 11px;
+    max-width: 56%;
+  }
+  #play .match-settings > summary small {
+    display: block;
+    margin-left: 0;
+  }
+  #puzzles .board-column {
+    display: flex;
+    flex-direction: column;
+  }
+  #puzzles .assist-toolbar {
+    order: 1;
+  }
+}
+@media (max-width: 760px) {
+  :is([data-view="games"], [data-view="puzzles"], [data-view="play"], [data-view="openings"], [data-view="endgames"]) aside {
+    border: 0;
+    padding: 0;
+  }
+  #puzzles .player-strip {
+    min-height: 44px;
+    height: 44px;
+    margin-bottom: 5px;
+    padding: 0 108px 0 0;
+  }
+  #puzzles .player-strip strong,
+  #puzzles .player-strip .mini-avatar {
+    display: none;
+  }
+  #puzzles .player-strip small {
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .study-path {
+    padding: 14px;
+    gap: 10px;
+  }
+  #games.second-active
+    .board-column
+    > :is(
+      .review-transport,
+      .board-note,
+      .assist-toolbar,
+      .eval-chart,
+      .chart-legend
+    ) {
+    display: none;
+  }
+  #games.second-active .coach-column {
+    gap: 0;
+  }
+  #games.second-active .workspace {
+    gap: 10px;
+  }
+}
+@media (max-width: 420px) {
+  #puzzles .training-hub {
+    grid-template-columns: minmax(0, 1fr) 78px 74px;
+  }
+  #puzzles .training-hub button {
+    line-height: 1.2;
+    padding: 5px;
+  }
+  .review-transport-buttons {
+    grid-template-columns: 38px 38px minmax(0, 1fr) 38px 38px;
+    gap: 4px;
+  }
+  .review-tools :is(button, select) {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .training-coach .puzzle-actions button {
+    font-size: 12px;
+  }
+}
+/* Phone controls share the space immediately under the board. Keep the
+   brand as an overview shortcut and make room above the fixed navigation. */
+@media (max-width: 760px) {
+  :is([data-view="games"], [data-view="puzzles"], [data-view="play"], [data-view="openings"], [data-view="endgames"])
+    aside
+    .brand {
+    display: flex;
+    position: absolute;
+    top: 14px;
+    left: 12px;
+    margin: 0;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    z-index: 2;
+  }
+  :is([data-view="games"], [data-view="puzzles"], [data-view="play"], [data-view="openings"], [data-view="endgames"])
+    aside
+    .brand
+    > span:nth-child(2) {
+    display: none;
+  }
+  :is([data-view="games"], [data-view="puzzles"], [data-view="play"], [data-view="openings"], [data-view="endgames"]) header {
+    margin-left: 48px;
+    margin-bottom: 8px;
+  }
+  :is([data-view="games"], [data-view="puzzles"], [data-view="play"], [data-view="openings"], [data-view="endgames"]) aside {
+    height: 0;
+    min-height: 0;
+  }
+  #puzzles .workspace {
+    gap: 5px;
+  }
+  #play .board-footer {
+    min-height: 44px;
+    margin: 2px 0;
+  }
+  #play .player-strip {
+    padding-bottom: 0;
+    margin-bottom: 4px;
+  }
+  #play .match-settings {
+    margin-bottom: 6px;
+  }
+  #play .match-settings > summary {
+    padding-block: 5px;
+  }
+  #play .match-settings > summary small {
+    line-height: 1.3;
+  }
+  .nav {
+    font-size: 10px;
+  }
+  #puzzles .board-column {
+    position: relative;
+  }
+  #puzzles .board-footer {
+    min-height: 44px;
+    margin: 2px 0;
+  }
+  #puzzles .assist-toolbar {
+    margin: 0;
+    padding: 0;
+    min-height: 22px;
+    justify-content: center;
+  }
+  #puzzles .assist-toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 100px;
+    padding-inline: 6px;
+  }
+  #puzzles .board-note {
+    margin: 0;
+  }
+  #puzzles .training-coach {
+    padding: 5px 10px 14px;
+  }
+  #puzzles .puzzle-actions {
+    gap: 5px;
+    order: -4;
+    margin-bottom: 1px;
+  }
+  #puzzles #retry-reply {
+    order: -3;
+  }
+  #puzzles #puzzle-coach-stage {
+    order: -2;
+    margin-top: 0;
+  }
+  #puzzle-lesson-player {
+    padding: 0;
+  }
+  #puzzle-lesson-player .lesson-controls {
+    order: -1;
+    display: grid;
+    grid-template-columns: 44px 1fr 64px 1fr;
+    gap: 4px;
+    margin: 0;
+  }
+  #puzzle-lesson-player .lesson-controls button {
+    grid-area: auto;
+    padding: 3px;
+    min-height: 44px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  #puzzle-lesson-player .lesson-subtitle {
+    padding: 0 8px 6px;
+  }
+  #puzzles .puzzle-actions button {
+    font-size: 13px;
+    min-height: 44px;
+  }
+  #games .player-strip {
+    height: 44px;
+    margin-bottom: 6px;
+  }
+  #games .review-tools {
+    margin-bottom: 8px;
+  }
+  #puzzles #training-test {
+    overflow-wrap: normal;
+  }
+  .page button,
+  .page select,
+  .page a {
+    scroll-margin-block-end: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 365px) {
+  :is([data-view="games"], [data-view="puzzles"], [data-view="play"], [data-view="openings"], [data-view="endgames"])
+    .header-control {
+    padding-inline: 5px;
+  }
+  #puzzles .training-hub {
+    grid-template-columns: minmax(0, 1fr) 68px 62px;
+  }
+  #puzzles .training-hub :is(button, select) {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .nav {
+    font-size: 9px;
+  }
+  .review-tools .library-toolbar > :is(a.download-link, button) {
+    font-size: 11px;
+  }
+}
+
+#games.empty-library
+  :is(
+    .review-picker,
+    .review-workspace,
+    .archive-details,
+    #second-chance,
+    .download-link
+  ) {
+  display: none;
+}
+#games.empty-library .review-tools {
+  display: block;
+}
+#games.empty-library #import-pgn {
+  color: var(--accent);
+}
+.review-empty {
+  max-width: 640px;
+  padding: 28px;
+}
+.review-empty p {
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 12px 0 20px;
+}
+#training-review {
+  margin-top: 14px;
+}
+
+#choose-side [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+#choose-side button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 52px;
+  padding: 8px 4px;
+  font-size: 14px;
+}
+#choose-side img { width: 26px; height: 26px; }
+#choose-side [data-side="black"] img { filter: drop-shadow(0 0 1px #eee); }
+#choose-side button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.split-stone {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f4f2ed 50%, #1b201e 50%);
+  border: 1px solid var(--muted);
+}
+#retry-bot { margin: 0 0 12px; }
+@media (max-width: 440px) {
+  #choose-side button { flex-direction: column; gap: 4px; }
+}
+#training-missed { margin: 14px 6px 0 0; }
+@media (min-width: 1100px) {
+  .study-paths:has(#overview-missed:not([hidden])) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .study-paths:has(#overview-missed:not([hidden])) .study-path {
+    gap: 10px;
+    padding: 16px;
+  }
+}
+#play .player-strip:has(#choose-side:not([hidden])) :is(.mini-avatar, div:has(> #bot-name)) {
+  display: none;
+}
+#play .player-strip #choose-side {
+  flex: 1;
+  max-width: 390px;
+}
+#play .player-strip #choose-side .eyebrow { display: none; }
+#play .player-strip #choose-side [role="group"] {
+  margin: 0;
+  gap: 4px;
+}
+#play .player-strip #choose-side button {
+  flex-direction: column;
+  font-size: 12px;
+  gap: 2px;
+  padding: 4px 1px;
+}
+#play .player-strip #choose-side :is(img, .split-stone) { width: 20px; height: 20px; }
+
+/* Keep the game actions visible at laptop height, alongside the board. */
+#play .play-toolbar {
+  grid-template-columns: 1fr 1.25fr auto;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 10px;
+}
+#play .game-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#play .game-options > summary:hover,
+#play .game-options[open] > summary { border-color: var(--accent); }
+#play .game-options[open] > summary > [aria-hidden] { transform: rotate(180deg); }
+#play .game-options > div { margin-bottom: 6px; border: 1px solid var(--line); }
+@media (min-width:1001px) and (max-height:760px) {
+  #play-coach-stage { height: 272px; }
+}
+@media (max-width:1250px) {
+  #play .options-name span { display: none; }
+  #play .play-toolbar { gap: 5px; }
+  #play .game-options > summary { padding-inline: 8px; font-size: 13px; }
+}
+@media (max-width:1000px) {
+  #play .play-toolbar { margin: 6px 0; }
+}
+
+/* Keep square coordinates stable from the first interactive frame. */
+:is(#games, #play, #puzzles, #openings, #endgames).page.active {
+  animation: board-page-enter 120ms ease-out;
+}
+@keyframes board-page-enter {
+  from { opacity: .82; }
+  to { opacity: 1; }
+}

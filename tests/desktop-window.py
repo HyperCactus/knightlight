@@ -31,6 +31,35 @@ def desktop_limits():
     resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
+def verify_practice_modes(base):
+    """Check both the packaged interface and its matching Rust routes."""
+    for mode in ("openings", "endgames", "insights", "chesscom", "flow"):
+        for suffix in ("js", "css"):
+            path = f"{mode}.{suffix}"
+            with urllib.request.urlopen(f"{base}/{path}", timeout=5) as response:
+                assert response.read() == (ROOT / "static" / path).read_bytes(), path
+    with urllib.request.urlopen(base + "/api/chesscom", timeout=5) as response:
+        connection = json.load(response)
+    assert connection["username"] == "" and connection["automatic"] is False
+    request = urllib.request.Request(base + "/api/insights", data=b'{"indices":[],"limit":10}',
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        report = json.load(response)
+    assert report["sample"]["games"] == 0 and report["focus"] is None and len(report["phases"]) == 3
+    with urllib.request.urlopen(base + "/api/openings/italian", timeout=5) as response:
+        lesson = json.load(response)
+    assert lesson["steps"][4]["san"] == "Bc4"
+    assert any(a["to"] == "f7" for a in lesson["steps"][4]["arrows"])
+    payload = {"kind": "pawn", "side": "white", "fen": "8/1P6/8/8/8/8/8/5K1k w - - 0 1"}
+    request = urllib.request.Request(base + "/api/endgames", data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        choices = json.load(response)["choices"]
+    assert choices["b7b8q"]["status"] == "draw"
+    assert choices["b7b8r"]["conversion"]["kind"] == "rook"
+    print("PASS: packaged personal report, opening diagrams, endgame solver and promotion continuation")
+
+
 def renderer_descriptors(root_pid):
     """Inspect only this test's descendants, including children of GLib threads."""
     pending, seen, samples = [root_pid], set(), []
@@ -119,6 +148,7 @@ with tempfile.TemporaryDirectory(prefix="knightlight-native-") as directory:
                             with urllib.request.urlopen(base + "/api/preferences", timeout=5) as result:
                                 saved = json.load(result)
                             assert saved["values"] == {"theme": "light", "speed": 1.2, "voice": True}, saved
+                            verify_practice_modes(base)
                         deadline = time.monotonic() + 70
                         while app.poll() is None:
                             samples = renderer_descriptors(app.pid)

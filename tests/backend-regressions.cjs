@@ -106,6 +106,23 @@ async function launch(dir, extra = {}, expectFailure = false) {
   };
 }
 async function run() {
+  const clean = fixture();
+  let fresh = await launch(clean, { CHESS_PLAYER: undefined });
+  try {
+    const saved = await fresh.request("/api/games", {
+      ...game("first-as-black", ["e2e4", "e7e5"], "0-1"),
+      white: "Study bot · Balanced",
+      player_side: "black",
+    });
+    assert.equal(saved.game.black, "You");
+    assert.equal(saved.player, "You");
+    await fresh.stop();
+    fresh = await launch(clean, { CHESS_PLAYER: undefined });
+    assert.equal((await fresh.request("/api/data")).player, "You");
+    console.log("PASS first practice game as Black keeps the local player across restart");
+  } finally {
+    await fresh.stop();
+  }
   for (const name of [
     "sessions.json",
     "imports.json",
@@ -229,6 +246,11 @@ async function run() {
       app.request("/api/games", completed),
     ]);
     assert.equal((await app.request("/api/profile")).rated_games, 1);
+    await app.request("/api/games", { ...completed, moves: ["d2d4", "d7d5"] }, 409);
+    await app.request("/api/games", { ...completed, moves: ["e2e4"] }, 409);
+    const retry = await app.request("/api/games", { ...completed, opponent_rating: 2000 });
+    assert.equal(retry.game.opponent_rating, 1200);
+    assert.deepEqual(retry.game.moves, completed.moves);
     console.log(
       "PASS serialized concurrent saves, stale prefix protection, stable restart order and completed-result deduplication",
     );

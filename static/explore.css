@@ -1,0 +1,211 @@
+/* Keep the original board and its coordinates fixed when switching modes. */
+#review-explore {
+  flex: none;
+  min-height: 42px;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+#games .player-strip > div {
+  flex: 1;
+  min-width: 0;
+}
+#games .player-strip :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#games.perspective-active #review-explore {
+  display: none;
+}
+#games:not(.exploring) .explore-only,
+#games.exploring
+  :is(.review-transport, .eval-chart, .chart-legend, #review-ply),
+#games.exploring .coach-column > :not(.coach-panel, #explore-info),
+#games.exploring .coach-panel > :not(#game-coach-stage, #explore-heading),
+#games.exploring #game-coach-stage > .coach-stage-content,
+#game-coach-stage.coaching #explore-insight {
+  display: none;
+}
+#games.exploring .coach-column {
+  align-content: start;
+}
+#games.exploring #game-coach-stage {
+  height: 255px;
+  margin: 6px 0 0;
+}
+#games.exploring #explore-insight {
+  height: 100%;
+  overflow-y: auto;
+}
+#explore-watch {
+  margin-block: 10px;
+  color: var(--accent);
+  min-height: 44px;
+}
+#explore-transport {
+  margin: 6px 0 12px;
+}
+.explore-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#games .explore-row button {
+  min-height: 42px;
+  padding-block: 5px;
+  flex: none;
+  font-size: 14px;
+}
+#explore-turn {
+  font-size: 15px;
+}
+.explore-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.85fr 1.25fr;
+  gap: 8px;
+}
+#games .explore-buttons button {
+  min-height: 46px;
+  padding: 6px;
+  font-size: 15px;
+}
+#games #explore-info {
+  padding: 12px 20px 16px;
+  min-width: 0;
+}
+#explore-origin {
+  font-size: 21px;
+  margin: 0 0 12px;
+}
+#explore-line {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 3px 2px 8px;
+  margin: 0 -2px;
+  scrollbar-width: thin;
+}
+#explore-line button {
+  min-height: 42px;
+  padding: 6px 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+#explore-line button[aria-current] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+#explore-line .future {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+}
+.explore-original {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+#explore-compare {
+  font-size: 14px;
+  color: var(--muted);
+}
+#explore-replace {
+  color: var(--accent);
+}
+@media (max-width: 700px) {
+  #games #review-ply,
+  #games .player-strip .mini-avatar {
+    display: none;
+  }
+  #games .explore-buttons button {
+    font-size: 13px;
+    padding-inline: 2px;
+  }
+  .explore-buttons {
+    gap: 5px;
+  }
+  #games.exploring .coach-column {
+    margin-top: 4px;
+  }
+  #games #explore-info {
+    padding: 8px 14px 12px;
+  }
+}
+#games.explore-loading :is(.coach-column, #explore-transport button) {
+  visibility: hidden;
+}
+#games.exploring #explore-note {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+#games.exploring .diagram-caption:not([hidden]) + #explore-note {
+  display: none;
+}
+#explore-compare {
+  flex: 1 1 290px;
+  min-width: 0;
+}
+.explore-result {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  padding: 5px 0;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.explore-result span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+.explore-result span:last-child {
+  text-align: right;
+}
+.explore-result :is(.best, .excellent, .good) {
+  color: var(--accent);
+}
+.explore-result :is(.inaccuracy, .mistake, .blunder) {
+  color: var(--gold);
+}
+@media (max-width: 700px) {
+  .explore-result {
+    font-size: 13px;
+  }
+}
+.explore-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px;
+  min-height: 42px;
+  color: var(--muted);
+}
+.explore-auto input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+}
+.explore-auto:has(:checked) {
+  color: var(--accent);
+}
+@media (max-width: 365px) {
+  #explore-info .eyebrow {
+    display: none;
+  }
+}

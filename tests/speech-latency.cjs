@@ -135,6 +135,25 @@ async function speech(text, options = {}) {
     assert.equal(await page.evaluate(() => canceledAudio.paused), true);
     await page.unroute('**/api/speech');
     console.log('PASS interrupted sentence preparation cannot restart a canceled explanation');
+    // Simulate a busy engine just as the user requests the preloading phrase.
+    const calls = [];
+    await page.route('**/api/speech', async route => {
+      const {prefetch} = route.request().postDataJSON();
+      calls.push(prefetch);
+      if (prefetch) return route.fulfill({status:503,json:{error:{message:'Voice is still speaking.'}}});
+      return route.fulfill({json:readyFirst});
+    });
+    const foreground = await page.evaluate(async () => {
+      const phrase = 'Stop the back rank mate.';
+      const background = voiceClip(phrase, () => true, true).catch(() => null);
+      const requested = voiceClip(phrase);
+      await background;
+      return requested;
+    });
+    assert.equal(foreground.url, readyFirst.url);
+    assert.deepEqual(calls,[true,false]);
+    await page.unroute('**/api/speech');
+    console.log('PASS a busy speculative request immediately yields to requested speech');
     assert.deepEqual(errors, []);
     console.log('PASS same text/voice sentence playback, pause across clips, final-only completion and muted first-playing measurements');
     fs.writeFileSync(path.join(root, 'reports/speech-latency.json'), JSON.stringify(measurements, null, 2) + '\n');

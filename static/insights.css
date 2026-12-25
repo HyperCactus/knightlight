@@ -1,0 +1,545 @@
+/* Keep the preview and practice controls in place while local reviews load. */
+.today-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(310px, 1fr);
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.decision-card,
+.today-card,
+.game-insights {
+  min-width: 0;
+  padding: clamp(18px, 1.7vw, 30px);
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.decision-card {
+  display: grid;
+  grid-template-columns: minmax(165px, 39%) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(18px, 2vw, 34px);
+  background: linear-gradient(
+    116deg,
+    color-mix(in srgb, var(--accent) 12%, var(--surface)),
+    var(--surface) 76%
+  );
+  scroll-margin-top: 18px;
+}
+.preview-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  width: 100%;
+  max-width: 300px;
+  aspect-ratio: 1;
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px #0003;
+  background: var(--light);
+}
+.preview-board:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.preview-board span {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.preview-board .shade {
+  background: var(--dark);
+}
+.preview-board .marked {
+  box-shadow: inset 0 0 0 2px #ffd27c;
+  background-color: color-mix(in srgb, var(--light) 65%, #f9b239);
+}
+.preview-board img {
+  width: 94%;
+  height: 94%;
+  pointer-events: none;
+}
+.decision-copy {
+  min-width: 0;
+}
+#decision-label,
+#journey-xp,
+.phase-link {
+  color: var(--accent);
+}
+.decision-copy h2 {
+  font:
+    400 clamp(32px, 3.1vw, 52px)/1.08 "DM Serif Display",
+    serif;
+  letter-spacing: -0.6px;
+  margin: 10px 0 6px;
+}
+.decision-copy p,
+.today-card p,
+.game-insights p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+#decision-source {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#decision-cue {
+  color: var(--ink);
+  font-size: 16px;
+  max-width: 36ch;
+  margin: 16px 0 20px;
+}
+.decision-actions,
+.decision-browse,
+.today-actions,
+.today-heading,
+.today-progress,
+.insight-heading,
+.insight-filters,
+.phase-head,
+.phase-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.decision-actions {
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.decision-browse {
+  gap: 7px;
+}
+.decision-browse .secondary {
+  padding: 0;
+  min-height: 42px;
+  min-width: 42px;
+  font:
+    24px/1 "DM Sans",
+    sans-serif;
+}
+#decision-count {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.today-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+.today-heading,
+.insight-heading,
+.phase-head,
+.phase-foot {
+  justify-content: space-between;
+}
+#journey-streak {
+  color: var(--gold);
+  font-weight: 600;
+  font-size: 13px;
+}
+.today-progress {
+  gap: clamp(12px, 1.4vw, 24px);
+}
+.today-progress .goal-ring {
+  flex: none;
+  width: clamp(92px, 7.5vw, 116px);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+  align-items: center;
+}
+.today-progress .goal-ring strong {
+  font-size: 22px;
+}
+.today-card h3,
+.game-insights h3 {
+  font-size: 21px;
+  line-height: 1.2;
+  margin: 0 0 4px;
+}
+#journey-xp {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+.today-actions button {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+}
+.insight-filters select {
+  padding-right: 18px;
+  min-height: 42px;
+  width: auto;
+}
+#insight-side {
+  min-width: 124px;
+}
+#insight-limit {
+  min-width: 160px;
+}
+.insight-trend {
+  display: inline-block;
+  margin-left: 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+#phase-cards:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.phase-card {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 15px 17px;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+}
+.phase-card:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.phase-card[aria-pressed="true"],
+.phase-card:enabled:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.phase-head {
+  font-size: 16px;
+}
+.phase-head b {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.phase-track,
+.phase-track span {
+  height: 6px;
+  border-radius: 4px;
+  display: block;
+}
+.phase-track {
+  background: var(--line);
+  margin: 12px 0;
+}
+.phase-track span {
+  background: var(--accent);
+}
+.phase-foot {
+  color: var(--muted);
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.phase-link {
+  font-weight: 600;
+}
+#insight-note:not(:empty) {
+  font-size: 13px;
+  margin-top: 12px;
+}
+#game-insights[aria-busy="true"] #phase-cards {
+  opacity: 0.65;
+}
+@media (max-width: 1250px) {
+  .today-grid {
+    grid-template-columns: minmax(0, 1.75fr) minmax(288px, 1fr);
+    gap: 14px;
+  }
+  .decision-card {
+    gap: 16px;
+    grid-template-columns: minmax(150px, 38%) minmax(0, 1fr);
+  }
+  .decision-card,
+  .today-card,
+  .game-insights {
+    padding: 16px;
+  }
+  .phase-card {
+    padding: 12px;
+  }
+  #decision-cue {
+    margin: 12px 0 16px;
+    font-size: 15px;
+  }
+  .decision-actions .primary {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 1020px) {
+  .today-grid {
+    grid-template-columns: 1fr;
+  }
+  .today-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+  }
+  .today-heading {
+    grid-column: 1/-1;
+  }
+  .today-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .today-progress .goal-ring {
+    width: 84px;
+  }
+  .decision-card {
+    grid-template-columns: minmax(150px, min(38%, 238px)) minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .insight-heading {
+    align-items: start;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .insight-filters,
+  .insight-filters select {
+    width: 100%;
+    min-width: 0;
+  }
+  .insight-filters select {
+    padding: 8px;
+  }
+  #insight-side,
+  #insight-limit {
+    min-width: 0;
+    flex: 1 1 45%;
+  }
+  #insight-limit {
+    flex-basis: 55%;
+  }
+  #phase-cards:not(:empty) {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .phase-track {
+    margin: 7px 0;
+  }
+  .insight-trend {
+    display: block;
+    margin: 3px 0 0;
+  }
+}
+@media (max-width: 540px) {
+  .decision-card {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    text-align: center;
+  }
+  .decision-card .preview-board {
+    width: min(64vw, 245px);
+  }
+  .decision-copy h2 {
+    margin: 5px 0 4px;
+    font-size: 32px;
+  }
+  #decision-cue {
+    margin: 9px auto 14px;
+    line-height: 1.35;
+  }
+  .decision-actions {
+    justify-content: center;
+  }
+  .today-card {
+    display: flex;
+  }
+  .today-progress {
+    justify-content: center;
+    gap: 18px;
+  }
+  .today-actions {
+    flex-direction: row;
+  }
+  .today-grid {
+    margin-bottom: 14px;
+  }
+  .decision-actions .primary {
+    flex: 1;
+  }
+}
+
+/* A position launched from Overview has no timeline until the learner
+   chooses Review game. Keep the challenge actions live during narration. */
+#games.from-overview
+  :is(
+    .review-tools,
+    .archive-details,
+    .review-transport,
+    .board-note,
+    .eval-rail,
+    .eval-chart,
+    .chart-legend,
+    .move-panel,
+    .review-story
+  ),
+#games.from-overview .coach-panel > :not(#game-coach-stage) {
+  display: none;
+}
+#games.from-overview .coach-panel {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+#games.from-overview .coach-column {
+  gap: 0;
+  min-width: 0;
+}
+#games.from-overview #game-coach-stage {
+  margin: 0;
+  height: 300px;
+}
+#games.from-overview .perspective-card {
+  padding: 18px;
+  gap: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+#games.from-overview .perspective-card h3 {
+  font-size: 26px;
+}
+#games.from-overview #perspective-label {
+  color: var(--accent);
+}
+#games.from-overview .perspective-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+#games.from-overview .perspective-actions button {
+  padding: 6px;
+  line-height: 1.15;
+}
+#games.from-overview
+  .coach-stage.coaching
+  .perspective-card
+  > :not(.perspective-actions) {
+  visibility: hidden;
+}
+#games.from-overview #game-lesson-player {
+  bottom: 68px;
+  box-shadow: none;
+  padding: 18px 18px 8px;
+}
+#games.from-overview #game-lesson-player .lesson-return {
+  display: none;
+}
+#games.from-overview #game-lesson-player .lesson-controls {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 78px;
+}
+#games.from-overview #game-lesson-player .lesson-controls button {
+  padding: 5px 2px;
+  min-width: 0;
+}
+@media (min-width: 1001px) {
+  #games.from-overview .workspace {
+    --column: clamp(380px, calc(100dvh - 205px), 660px);
+  }
+  #games.from-overview .coach-column {
+    padding-top: 58px;
+  }
+  #games.from-overview .board-column {
+    position: relative;
+    top: auto;
+  }
+  #games.from-overview .player-strip {
+    padding-right: 122px;
+  }
+  #games.from-overview .board-column .assist-toolbar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+  }
+  #games.from-overview .assist-legend {
+    display: none;
+  }
+}
+@media (max-width: 1000px) {
+  #games.from-overview .workspace {
+    max-width: 540px;
+    gap: 10px;
+  }
+  #games.from-overview .board-column {
+    position: relative;
+    top: auto;
+    max-width: min(100%, max(280px, calc(100dvh - 460px)));
+    margin: auto;
+    width: 100%;
+  }
+  #games.from-overview .player-strip {
+    padding: 0 118px 0 0;
+    margin: 0 0 6px;
+    min-height: 40px;
+    height: 40px;
+  }
+  #games.from-overview .board-column .assist-toolbar {
+    position: absolute;
+    display: flex;
+    right: 0;
+    top: 0;
+    margin: 0;
+    width: auto;
+    padding: 0;
+    min-height: 0;
+  }
+  #games.from-overview :is(.mini-avatar, .assist-legend, #review-ply) {
+    display: none;
+  }
+  #games.from-overview #game-assist {
+    min-height: 40px;
+    min-width: 100px;
+    width: auto;
+    padding: 4px;
+    font-size: 13px;
+  }
+  #games.from-overview .coach-column {
+    display: block;
+  }
+  #games.from-overview #game-coach-stage {
+    height: clamp(184px, calc(100dvh - 520px), 248px);
+  }
+  #games.from-overview .perspective-card {
+    padding: 12px;
+    gap: 6px;
+  }
+  #games.from-overview .perspective-card h3 {
+    font-size: 21px;
+  }
+  #games.from-overview .perspective-copy {
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  #games.from-overview .perspective-actions button {
+    font-size: 13px;
+    padding: 4px 3px;
+  }
+  #games.from-overview .perspective-actions {
+    gap: 5px;
+  }
+  #games.from-overview #game-lesson-player {
+    bottom: 60px;
+    padding: 8px 12px 4px;
+    gap: 5px;
+  }
+  #games.from-overview #game-lesson-player .lesson-subtitle {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+}

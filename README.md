@@ -4,7 +4,7 @@ Your personal chess training room. Review your games, practise your weaknesses, 
 
 **[Download Knightlight](https://github.com/HyperCactus/knightlight/releases/latest)** · Windows, macOS, and Linux · No account or subscription
 
-![Knightlight’s training room, with a chess puzzle and contextual coach](docs/screenshots/training.png)
+![Knightlight Overview with a playable position from the Opera Game, daily goal and accuracy by game phase](docs/screenshots/overview.png)
 
 ## Install
 
@@ -23,27 +23,43 @@ Installers are not yet publisher-signed or Apple-notarized, so your system may a
 
 ## Features
 
-- **Training tailored to you.** 100,000 offline puzzles plus positions from your own games, selected around your weaker patterns and current ability.
-- **An opponent that grows with you.** Adaptive difficulty, or a 400–2,400 rating slider, with varied human-like play styles.
-- **A coach you can see and hear.** Local neural speech, animated continuations, arrows, and highlights explain the idea behind a move.
-- **Game review that teaches.** Follow your games move by move, explore better alternatives, and occasionally try an important response from your opponent’s side.
+- **[Bring in your Chess.com games](docs/USER-GUIDE.md#chesscom-sync).** Enter your public username once to import recent games and automatically check for new ones. You can also import PGN files offline.
+- **Start with a real decision.** Compare your opening, middlegame and endgame accuracy as White or Black. Try a position from a recent game before seeing what you played.
+- **Training tailored to you.** Practise positions from your own games and a bank of 100,000 offline puzzles. Try a five-position **Puzzle test** with the themes hidden, or return to missed positions across sessions.
+- **Opening practice.** Learn 12 lines from either side. Start where your game took a different turn, replay the ideas behind each move, then test yourself from memory.
+- **Endgames.** Mate with a queen or rook, promote a pawn, or find the only draw. Turn on the move map to compare winning moves and stalemate traps.
+- **An opponent that grows with you.** Play White, Black or a random side. Let the bot adapt or pick a rating from 400 to 2,400.
+- **A coach you can see and hear.** Watch the reply that refutes a guess, replay a combination you found, and check what you remember. Local narration follows the board.
+- **Game review that teaches.** [Find a game](docs/USER-GUIDE.md#pick-up-where-you-left-off) by player, date or result. Jump to your blunders, replay turning points with **Second chance**, or try **What if?** against the adaptive bot.
 - **Progress that sticks.** Daily goals, XP, spaced review, and a history-weighted practice rating. Import/export PGNs; bot games save automatically.
 - **Make it comfortable.** Dark mode, board themes, optional threat overlays, adjustable narration, sound controls, and reduced motion.
 
 <details>
 <summary>More screenshots</summary>
 
+### Compare your endgame moves
+
+![Endgame move map showing one checkmate, two stalemate traps and several longer wins](docs/screenshots/endgames.png)
+
+### Learn an opening
+
+![The Italian Game in opening practice, showing how the white bishop puts pressure on the f7 pawn](docs/screenshots/openings.png)
+
 ### Review your games
 
 ![Game review showing the Opera Game, move assessment, and evaluation chart](docs/screenshots/review.png)
+
+### Try another move
+
+![What if mode comparing two defences and showing how a pawn covers the square attacked by the queen](docs/screenshots/explore.png)
 
 ### Play and learn
 
 ![Play and coach mode with a live board and opponent controls](docs/screenshots/play.png)
 
-### See your progress
+### Practise a tactic
 
-![Overview with learning goals, weaknesses, and recent game history](docs/screenshots/overview.png)
+![Knightlight’s training room, with a chess puzzle and contextual coach](docs/screenshots/training.png)
 
 </details>
 

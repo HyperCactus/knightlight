@@ -16,6 +16,8 @@ rand = "0.9"
 pgn-reader = "0.28"
 chrono = "0.4"
 sha2 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [profile.release]
 lto = "thin"

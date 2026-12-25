@@ -89,6 +89,7 @@ function context() {
     gameFinished: false,
     visualLesson: null,
     coachPreview: null,
+    pendingCoachHint: null,
     playedMoves: ["e2e4", "e7e5"],
     coachRequestId: 0,
     sessionId: "old",
@@ -106,9 +107,38 @@ function context() {
   return c;
 }
 async function races() {
-  const replay = source(
+  {
+    const c = context();
+    vm.runInContext(
+      source("app.js", "const pieceNames", "const $ =") +
+        source("app.js", "function placement(", "function coordinates(") +
+        source("studio.js", "function quietTurn(", "function showCoachFeedback("),
+      c,
+    );
+    const recap = (after, reply, side = "white") => {
+      c.boards.play.playerSide = c.boards.play.turn = side;
+      c.playedMoves = ["d2d4", reply];
+      return c.quietTurn({ after, uci: "d2d4" });
+    };
+    assert.match(
+      recap("7k/8/8/8/3Pp3/8/8/K7", "e4d3"),
+      /Black captured your pawn en passant on d3/,
+    );
+    assert.match(
+      recap("4k2r/8/8/8/3P4/8/8/K7", "e8g8"),
+      /Black castled kingside/,
+    );
+    assert.match(
+      recap("r6k/1P6/8/8/8/8/8/K7", "b7a8q", "black"),
+      /White took your rook on a8 with the pawn and promoted to a queen/,
+    );
+    c.playedMoves = ["d2d4"];
+    assert.equal(c.quietTurn({ uci: "d2d4" }), "");
+  }
+  console.log("PASS turn recaps follow the actual reply, including castling, en passant and promotion");
+  const replay = source("studio.js", "function displayGameDate(", "function reviewLibraryEntries(") + source(
     "studio.js",
-    "async function replay()",
+    "async function replay(",
     "function renderReview(",
   );
   {
@@ -266,6 +296,9 @@ async function races() {
     assert.equal(invitations.length, 1);
     assert.equal(invitations[0][0].ply, 1);
     assert.equal(c.perspectivePlans.get(0), second);
+    c.data.games[0].chesscom = { username: "A", owner: "Zero" };
+    await vm.runInContext("preparePerspectives(0)", c);
+    assert.equal(requests, 3, "A linked player changes the challenge even with identical moves");
   }
   console.log(
     "PASS perspective plans follow game revisions and late responses preserve the new plan",
@@ -279,6 +312,7 @@ async function races() {
     const c = context(),
       board = deferred(),
       waiting = deferred();
+    c.pendingCoachHint = new AbortController();
     c.savePractice = async () => 0;
     c.api = async () => {
       waiting.resolve();
@@ -295,6 +329,7 @@ async function races() {
     );
     const operation = vm.runInContext("newPractice()", c);
     await waiting.promise;
+    assert(c.pendingCoachHint.signal.aborted);
     assert.equal(c.newGameBusy, true);
     assert.equal(vm.runInContext('canInteract("play")', c), false);
     assert.equal(c.sessionId, "old");

@@ -30,6 +30,7 @@
 /build/desktop/
 /dist/
 /data/preferences.json*
+/data/chesscom.json*
 /data/library-order.json*
 /data/sessions/
 __pycache__/

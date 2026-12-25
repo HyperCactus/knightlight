@@ -32,7 +32,7 @@ The shell uses your OS webview rather than shipping Chromium. Desktop Maia infer
 
 ## Games, settings, and upgrades
 
-Use **Game review → Import PGN** to import your games. Exports are saved in **Downloads**. The native **Knightlight → Open data folder** menu opens your writable profile:
+Use **Game review → Chess.com** to [sync recent public games](USER-GUIDE.md#chesscom-sync) or **Game review → Import PGN** to import files. Exports are saved in **Downloads**. The native **Knightlight → Open data folder** menu opens your writable profile.
 
 - Windows: `%APPDATA%\app.knightlight.desktop\`
 - macOS: `~/Library/Application Support/app.knightlight.desktop/`

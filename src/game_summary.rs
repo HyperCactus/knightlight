@@ -1,7 +1,7 @@
 //! Post-game coaching from the recorded result and the full move review.
 use crate::{position, training::Review, Game};
 use serde::Serialize;
-use shakmaty::{Position, Role};
+use shakmaty::Position;
 
 #[derive(Serialize)]
 pub struct GameSummary {
@@ -15,18 +15,28 @@ pub struct GameSummary {
     pub blunders: usize,
     pub moves: usize,
 }
-fn endgame(fen: &str) -> bool {
-    position(fen).is_ok_and(|p| {
-        p.board().queens().is_empty()
-            && p.board()
-                .occupied()
-                .into_iter()
-                .filter(|s| !matches!(p.board().role_at(*s), Some(Role::Pawn | Role::King)))
-                .count()
-                <= 4
-    })
+// Review FENs are already validated. Count the remaining pieces directly
+// so the phase report can scan many games without rebuilding each board.
+pub fn endgame(fen: &str) -> bool {
+    let mut pieces = 0;
+    let mut queens = 0;
+    for piece in fen.bytes().take_while(|&c| c != b' ') {
+        match piece.to_ascii_lowercase() {
+            b'q' => {
+                queens += 1;
+                pieces += 1;
+            }
+            b'r' | b'b' | b'n' => pieces += 1,
+            _ => continue,
+        }
+        if pieces > 4 {
+            return false;
+        }
+    }
+    pieces <= 2 || queens == 0
 }
 pub fn summarize(game: &Game, review: &Review, player: &str) -> Option<GameSummary> {
+    let player = game.player(player);
     let white = game.white.eq_ignore_ascii_case(player);
     if !white && !game.black.eq_ignore_ascii_case(player) {
         return None;

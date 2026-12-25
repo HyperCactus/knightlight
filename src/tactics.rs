@@ -146,13 +146,15 @@ fn move_action(before: &Chess, uci: &str) -> String {
     if let Some(role) = m.promotion() {
         return format!("promote the pawn to a {} on {}", name(role), m.to());
     }
+    if m.is_en_passant() {
+        return format!("take the pawn en passant by moving to {}", m.to());
+    }
     if let Some(victim) = m.capture() {
         return format!(
-            "capture the {} on {} with the {}{}",
+            "capture the {} on {} with the {}",
             name(victim),
             m.to(),
-            name(m.role()),
-            if m.is_en_passant() { " en passant" } else { "" }
+            name(m.role())
         );
     }
     format!("move the {} to {}", name(m.role()), m.to())
@@ -176,7 +178,7 @@ fn arrow(a: Square, b: Square, kind: &str) -> Arrow {
 }
 // Capturing a geometrically attacked target must not expose our own king.
 // Keep this separate from Assist's geometric square-control overlay.
-fn actionable_targets(pos: &Chess, from: Square, us: shakmaty::Color) -> Bitboard {
+pub(crate) fn actionable_targets(pos: &Chess, from: Square, us: shakmaty::Color) -> Bitboard {
     let board = pos.board();
     let king = board.king_of(us).unwrap();
     let occupied = board.occupied() & !Bitboard::from_square(from);
@@ -187,6 +189,85 @@ fn actionable_targets(pos: &Chess, from: Square, us: shakmaty::Color) -> Bitboar
         })
         .collect()
 }
+// Explain the actual defence available in this position. A knight check
+// cannot be blocked, and a double check can only be answered by moving the king.
+fn check_reason(pos: &Chess, king: Square) -> String {
+    let replies = pos.legal_moves();
+    if let [only] = replies.as_slice() {
+        let action = move_action(
+            pos,
+            &shakmaty::uci::UciMove::from_standard(*only).to_string(),
+        );
+        return format!("Check. The only reply is to {action}.");
+    }
+    if replies.iter().all(|m| m.role() == Role::King) {
+        return format!("This check forces the king off {king}.");
+    }
+    if replies.iter().all(|m| m.is_capture()) {
+        return "The only way out of check is to capture.".into();
+    }
+    if replies
+        .iter()
+        .all(|m| m.role() != Role::King && !m.is_capture())
+    {
+        return "The king has no escape square. The check has to be blocked.".into();
+    }
+    format!(
+        "Check against the king on {king}. There are {} ways to answer it.",
+        replies.len()
+    )
+}
+
+fn trade_reason(m: shakmaty::Move, exchange: &crate::exchange::Exchange, after: &Chess) -> String {
+    let actor = name(m.promotion().unwrap_or(m.role()));
+    let target = m.to();
+    let Some(victim) = m.capture() else {
+        return format!("The {actor} on {target} is open to capture.");
+    };
+    let victim = name(victim);
+    let mut pos = after.clone();
+    let recapture = exchange
+        .line
+        .first()
+        .and_then(|u| training::play(&mut pos, u).ok());
+    if let Some(reply) = recapture.filter(|_| exchange.line.len() == 1 && !m.is_promotion()) {
+        let defender = name(reply.role());
+        if actor == victim {
+            return match m.role() {
+                Role::Pawn => format!(
+                    "The {defender} can recapture on {target}. The pawn count stays the same."
+                ),
+                Role::Queen => format!(
+                    "After the {defender} takes back on {target}, the queens are exchanged."
+                ),
+                _ => format!("The {defender} can take back on {target}. That trades {actor}s."),
+            };
+        }
+        if exchange.net.abs() <= 50 {
+            return format!(
+                "The {defender} can take back on {target}, trading a {actor} for a {victim}."
+            );
+        }
+        if exchange.net > 50 {
+            return format!(
+                "Even after the {defender} takes back, that trades a {actor} for a {victim}."
+            );
+        }
+        return format!(
+            "The {defender} can recapture on {target}, costing a {actor} for a {victim}."
+        );
+    }
+    if recapture.is_none() {
+        return format!("Taking the {victim} on {target} leaves the {actor} under attack.");
+    }
+    match exchange.net {
+        90..=110 => format!("After the exchanges on {target}, the first capture is worth a pawn."),
+        111.. => format!("The exchange on {target} gains material even after the recaptures."),
+        -50..=89 => format!("The pieces traded on {target} are worth about the same."),
+        _ => format!("The recaptures on {target} cost more than the {victim} is worth."),
+    }
+}
+
 pub fn move_facts(before: &Chess, uci: &str) -> Vec<Evidence> {
     let mut after = before.clone();
     let Ok(m) = training::play(&mut after, uci) else {
@@ -230,18 +311,46 @@ pub fn move_facts(before: &Chess, uci: &str) -> Vec<Evidence> {
         };
     if after.is_checkmate() {
         let king = b.king_of(enemy).unwrap();
+        let checkers = b.attacks_to(king, us, b.occupied());
+        let mut arrows: Vec<_> = checkers
+            .into_iter()
+            .map(|s| arrow(s, king, "check"))
+            .collect();
+        let mut reason = format!("The king on {king} has no way out.");
+        if let Some(checker) = checkers.first() {
+            // A contact mate often hinges on the guard behind the checking piece.
+            let guards = b.attacks_to(checker, us, b.occupied());
+            if king.distance(checker) == 1 && !guards.is_empty() {
+                let guard = guards.first().unwrap();
+                reason = format!(
+                    "The {} on {guard} protects the {} on {checker}, so the king can't take it.",
+                    name(b.role_at(guard).unwrap()),
+                    name(b.role_at(checker).unwrap())
+                );
+                arrows.push(arrow(guard, checker, "support"));
+            } else {
+                let blocked = shakmaty::attacks::king_attacks(king) & b.by_color(enemy);
+                if blocked.count() >= 2 {
+                    reason = format!(
+                        "The king's own pieces on {} block its escape.",
+                        blocked
+                            .into_iter()
+                            .map(|s| s.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+            }
+        }
         add(
             "Checkmate",
             format!(
-                "{} delivers checkmate: the king on {king} has no way out of check.",
+                "{} delivers checkmate. {reason}",
                 training::san(before, uci)
             ),
             "Checkmate patterns",
             vec![king.to_string(), to.to_string()],
-            b.attacks_to(king, us, b.occupied())
-                .into_iter()
-                .map(|s| arrow(s, king, "check"))
-                .collect(),
+            arrows,
         );
     } else {
         if before.is_check() && m.role() != Role::King && !m.is_capture() {
@@ -317,7 +426,16 @@ pub fn move_facts(before: &Chess, uci: &str) -> Vec<Evidence> {
         if after.is_check() {
             let king = b.king_of(enemy).unwrap();
             let checkers = b.attacks_to(king, us, b.occupied());
-            add("A forcing check",format!("The king on {king} is in check. The side in check must capture the checking piece, block the check, or move the king."),"King safety",vec![king.to_string()],checkers.into_iter().map(|s|arrow(s,king,"check")).collect());
+            add(
+                "A forcing check",
+                check_reason(&after, king),
+                "King safety",
+                vec![king.to_string()],
+                checkers
+                    .into_iter()
+                    .map(|s| arrow(s, king, "check"))
+                    .collect(),
+            );
         }
         // Absolute pins: first enemy piece on a ray, then its king behind it.
         if matches!(m.role(), Role::Bishop | Role::Rook | Role::Queen) {
@@ -379,6 +497,13 @@ pub fn move_facts(before: &Chess, uci: &str) -> Vec<Evidence> {
         );
     }
     drop(add);
+    if after.is_checkmate() && facts[0].text.contains("own pieces") {
+        facts[0].squares.extend(
+            (shakmaty::attacks::king_attacks(b.king_of(enemy).unwrap()) & b.by_color(enemy))
+                .into_iter()
+                .map(|s| s.to_string()),
+        );
+    }
     if facts.is_empty() {
         let actor = name(m.role());
         let color = if us == shakmaty::Color::White {
@@ -544,23 +669,20 @@ pub fn move_facts(before: &Chess, uci: &str) -> Vec<Evidence> {
                         }
                     }
                     "This allows a queen exchange.".into()
-                } else if exchange.net < -150 {
-                    "This gives up material in the exchange.".into()
                 } else {
-                    if exchange.net >= 90 {
-                        format!(
-                            "The exchange gains {}.",
-                            if exchange.net == 100 {
-                                "a pawn"
-                            } else {
-                                "material"
-                            }
-                        )
-                    } else if exchange.net >= -50 {
-                        "The recapture keeps the material balance unchanged.".into()
-                    } else {
-                        "This gives up material in the exchange.".into()
-                    }
+                    trade_reason(m, &exchange, &after)
+                });
+            }
+            if m.is_en_passant() {
+                let taken = Square::from_coords(to.file(), m.from().unwrap().rank());
+                fact.squares.push(taken.to_string());
+                let ending = fact.spoken_text.as_deref().unwrap_or_default();
+                fact.spoken_text = Some(if exchange.replies.is_empty() {
+                    format!(
+                        "En passant removes the pawn on {taken}. The capturing pawn lands on {to}."
+                    )
+                } else {
+                    format!("En passant removes the pawn on {taken}. {ending}")
                 });
             }
             // The exact same checked claim drives both the card and the voice.
@@ -599,13 +721,36 @@ fn add_engine_continuation(
                     false,
                     if forced_mate { 8 } else { 4 },
                 );
-                let text = if forced_mate {
-                    "This sacrifices material to force checkmate."
-                } else {
-                    "This continuation gives up material."
+                let mut played = before.clone();
+                let Ok(m) = training::play(&mut played, uci) else {
+                    return;
                 };
-                fact.spoken_text = Some(text.into());
-                fact.text = text.into();
+                let actor = name(m.promotion().unwrap_or(m.role()));
+                let target = m.to();
+                let text = if forced_mate {
+                    format!("This offers the {actor} to force checkmate.")
+                } else if let Some(reply) = fact.follow_up.first() {
+                    let mut branch = after_best.clone();
+                    let Ok(r) = training::play(&mut branch, &reply.uci) else {
+                        return;
+                    };
+                    if r.is_capture() && r.to() == target {
+                        format!("The {} can take the {actor} on {target}. Watch what opens up after the capture.", name(r.role()))
+                    } else if let Some(next) = fact
+                        .follow_up
+                        .get(1)
+                        .and_then(|s| training::play(&mut branch, &s.uci).ok())
+                        .filter(|n| n.from() == Some(target))
+                    {
+                        format!("In this line the {actor} slips through {target} to {} on the next turn.", next.to())
+                    } else {
+                        format!("The {actor} is exposed on {target}. In this line the opponent chooses to {}.", move_action(&after_best, &reply.uci))
+                    }
+                } else {
+                    return;
+                };
+                fact.spoken_text = Some(text.clone());
+                fact.text = text;
             }
         }
     }
@@ -633,6 +778,72 @@ pub fn suggestion_facts(before: &Chess, evaluation: &crate::engine::Evaluation) 
     crate::strategy::enrich(&mut facts, before, &training::line(before, &evaluation.pv));
     facts
 }
+// Compare the same concrete threat in two positions. Only describe a
+// defence when the played line actually ends in mate and we can verify why
+// that exact finish fails after the recommended move.
+fn defence_against_mate(after: &Chess, best: &mut Evidence, reply: &str) -> Option<()> {
+    let mut played = after.clone();
+    let threat = training::play(&mut played, reply).ok()?;
+    if !played.is_checkmate() || !played.checkers().contains(threat.to()) || threat.is_promotion() {
+        return None;
+    }
+    let from = threat.from()?;
+    let target = threat.to();
+    let attacker = name(threat.role());
+    let mut alternative = position(&best.fen).ok()?;
+    let board = alternative.board();
+    let piece = board.piece_at(from)?;
+    if piece.role != threat.role() || piece.color != after.turn() {
+        return None;
+    }
+    let between = shakmaty::attacks::between(from, target) & board.occupied();
+    let (reason, extra) = if let Some(blocker) = between.first() {
+        if between.count() != 1 || board.color_at(blocker) != Some(!after.turn()) {
+            return None;
+        }
+        (format!("The {} on {blocker} cuts off the {attacker}’s path to {target}, stopping the mate.",
+            name(board.role_at(blocker)?)),blocker)
+    } else {
+        training::play(&mut alternative, reply).ok()?;
+        if !alternative.checkers().contains(target) {
+            return None;
+        }
+        let defence = alternative
+            .legal_moves()
+            .into_iter()
+            .filter(|m| !m.is_en_passant() && !m.is_promotion())
+            .min_by_key(|m| (!m.is_capture(), m.role() == Role::King))?;
+        let defender = name(defence.role());
+        let square = defence.to();
+        let answer = if defence.is_capture() && square == target {
+            format!("the {defender} can take it")
+        } else if defence.role() == Role::King {
+            format!("the king can escape to {square}")
+        } else if !defence.is_capture() {
+            format!("the {defender} can block on {square}")
+        } else {
+            return None;
+        };
+        (
+            format!("If the {attacker} checks on {target}, {answer}."),
+            square,
+        )
+    };
+    best.title = "Stop the mate".into();
+    best.theme = "King safety".into();
+    best.spoken_text = Some(reason.clone());
+    best.text = reason;
+    best.squares = [from, target, extra]
+        .into_iter()
+        .map(|s| s.to_string())
+        .collect();
+    best.squares.dedup();
+    best.arrows.clear();
+    best.outlook = None;
+    best.follow_up.clear();
+    Some(())
+}
+
 pub fn for_review(m: &training::ReviewMove) -> Vec<Evidence> {
     let Ok(before) = position(&m.before) else {
         return vec![];
@@ -687,6 +898,13 @@ pub fn for_review(m: &training::ReviewMove) -> Vec<Evidence> {
     let mut best = move_facts(&before, &m.best);
     add_engine_continuation(&mut best, &before, &m.best, &m.best_line, m.best_mate);
     crate::strategy::enrich(&mut best, &before, &m.best_line);
+    if m.loss > 80 && m.mate == Some(1) {
+        if let (Some(fact), Some(reply), Ok(after)) =
+            (best.first_mut(), m.reply_line.first(), position(&m.after))
+        {
+            defence_against_mate(&after, fact, &reply.uci);
+        }
+    }
     for f in &mut best {
         f.context = Some(if m.best == m.uci {
             EvidenceContext::Played
@@ -722,6 +940,42 @@ pub fn for_review(m: &training::ReviewMove) -> Vec<Evidence> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn alternative_explains_a_verified_defence_against_mate() {
+        for (moves, mistake, best, reply, reason, square) in [
+            ("f2f3 e7e5", "g2g4", "e2e3", "d8h4", "block on g3", "g3"),
+            (
+                "e2e4 e7e5 d1h5 b8c6 f1c4",
+                "g8f6",
+                "g7g6",
+                "h5f7",
+                "cuts off",
+                "g6",
+            ),
+        ] {
+            let mut pos = Chess::default();
+            for uci in moves.split_whitespace() {
+                training::play(&mut pos, uci).unwrap();
+            }
+            let mut after = pos.clone();
+            training::play(&mut after, mistake).unwrap();
+            let mut fact = move_facts(&pos, best).remove(0);
+            defence_against_mate(&after, &mut fact, reply).unwrap();
+            assert!(fact.text.contains(reason), "{}", fact.text);
+            assert!(fact.squares.contains(&square.to_string()));
+            assert!(defence_against_mate(&after, &mut fact, "a7a6").is_none());
+        }
+    }
+
+    #[test]
+    fn en_passant_distinguishes_the_landing_square_from_the_capture() {
+        let pos = position("7k/8/8/3pP3/8/8/8/K7 w - d6 0 3").unwrap();
+        let fact = move_facts(&pos, "e5d6").remove(0);
+        assert!(fact.text.contains("pawn on d5") && fact.text.contains("lands on d6"));
+        assert!(fact.squares.contains(&"d5".into()));
+        assert!(!move_action(&pos, "e5d6").contains("pawn on d6"));
+    }
+
     #[test]
     fn a_mating_capture_keeps_the_checkmate_explanation() {
         let mut p = Chess::default();

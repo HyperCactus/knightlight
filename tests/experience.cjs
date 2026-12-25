@@ -139,6 +139,14 @@ async function post(route, body, status = 200) {
     });
     await page.locator('[data-page="games"]').click();
     await page.waitForFunction(() => currentReview?.moves.length);
+    // A click can arrive after play() marks the element active but before
+    // the browser has decoded the first sample. Force that timing.
+    let releaseMedia;
+    const pendingMedia = new Promise(resolve => { releaseMedia = resolve; });
+    await page.route("**/audio/**", async route => {
+      await pendingMedia;
+      await route.continue();
+    });
     await page.locator("#guided-review").click();
     await page.waitForFunction(
       () => visualLesson?.automatic && speechAudio && !speechAudio.paused,
@@ -148,11 +156,14 @@ async function post(route, body, status = 200) {
     assert(await page.locator("#game-board.narrating .fact-square").count());
     const heldPly = await page.evaluate(() => replayPly);
     await page.locator("#review-play").click();
+    releaseMedia();
+    await page.waitForTimeout(120);
     assert(
       await page.evaluate(
         () =>
-          speechAudio.paused && !reviewPlayback.playing && visualLesson.paused,
+          speechAudio?.paused && !reviewPlayback.playing && visualLesson?.paused,
       ),
+      "Pausing while the first clip loads must preserve the lesson and audio",
     );
     await page.waitForTimeout(450);
     assert.equal(await page.evaluate(() => replayPly), heldPly);
