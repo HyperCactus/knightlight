@@ -163,6 +163,9 @@ with tempfile.TemporaryDirectory(prefix="knightlight-native-") as directory:
                         log.seek(0)
                         output = log.read()
                         assert app.returncode == 0 and "mute verified" in output and "PASS: native" in output, output
+                        expected = "true" if iteration == 0 else "false"
+                        assert f"automatic_updates_at_launch={expected}" in output, output
+                        assert (profile / "automatic-updates").read_text().strip() == "off", output
                     finally:
                         if app.poll() is None:
                             os.killpg(app.pid, signal.SIGTERM)
@@ -183,6 +186,7 @@ with tempfile.TemporaryDirectory(prefix="knightlight-native-") as directory:
             if "Native UI timings:" in output:
                 print(next(line for line in output.splitlines() if "Native UI timings:" in line))
             print("PASS: 100 rendered native section changes per launch at a 1024-file limit, 64-square board, Web Audio and coach playback twice; audio mute verified; settings and origin survive relaunch; disposable profile only")
+            print("PASS: Settings shows the desktop version, saves the automatic update choice and accepts a manual check while automatic updates are off")
         finally:
             if display:
                 display.terminate()

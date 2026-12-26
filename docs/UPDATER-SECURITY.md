@@ -2,7 +2,7 @@
 
 Scope: native update checks, downloaded/cached packages, release signing and source publication.
 
-The web interface has no Tauri IPC permissions (`src-tauri/tauri.conf.json`, `app.security.capabilities`). Only native menu handlers and the background timer can initiate checks. The production endpoint is a fixed HTTPS GitHub Releases URL. Download URLs must be HTTPS on this repository's GitHub release path (`src-tauri/src/updates.rs`, `check`). Release notes are never evaluated as JavaScript; notifications use JSON-encoded text.
+The desktop window handles update controls from Settings, the native menu, and the background timer. Settings uses three fixed navigation paths on the window's loopback origin to check, enable, or disable. These paths are handled in the desktop shell before a request reaches the server. The web interface has an empty Tauri capability list. The updater uses a fixed HTTPS GitHub Releases endpoint and checks download URLs against this repository's release path. The window receives update status as JSON and renders it as text.
 
 Package integrity and replay protection use Tauri's updater verifier with `requireSignedVersion`. A package must match the embedded Minisign public key and the version in its signed trusted comment. Downloads are verified before caching and again by `install()` when quitting. Changing a cache file cannot bypass installation checks. Regression tests exercise valid signatures, changed payloads, version inflation, and downgrade/current-version rejection without network or installation.
 

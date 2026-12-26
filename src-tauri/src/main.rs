@@ -110,7 +110,7 @@ fn main() {
                 }
                 "quit" => app.exit(0),
                 "updates-check" => updates::check(app.clone(), true),
-                "updates-auto" => app.state::<updates::Updates>().toggle(),
+                "updates-auto" => app.state::<updates::Updates>().set_automatic(app, None),
                 _ => {}
             });
 
@@ -123,7 +123,11 @@ fn main() {
                     include_str!("smoke-init.js")
                 } else { "" })
                 .on_page_load(move |window, payload| {
-                    if smoke && payload.event() == tauri::webview::PageLoadEvent::Finished {
+                    if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                        return;
+                    }
+                    updates::load_settings(&window);
+                    if smoke {
                         #[cfg(target_os = "linux")]
                         {
                             let muted_window = window.clone();
@@ -205,6 +209,17 @@ fn main() {
                         && target.host_str() == Some("127.0.0.1")
                         && target.port() == Some(address.port())
                     {
+                        // These paths are handled by the desktop window only.
+                        if let Some(action) = target.path().strip_prefix("/.knightlight/updates/") {
+                            match action {
+                                "check" => updates::check(smoke_handle.clone(), true),
+                                "enable" | "disable" => smoke_handle
+                                    .state::<updates::Updates>()
+                                    .set_automatic(&smoke_handle, Some(action == "enable")),
+                                _ => {}
+                            }
+                            return false;
+                        }
                         return true;
                     }
                     if matches!(target.scheme(), "https" | "http") {

@@ -1266,8 +1266,29 @@
               ><a href="#learning-settings">Learning</a
               ><a href="#board-settings">Board & appearance</a
               ><a href="#data-settings">Your games</a>
+              <a href="#update-settings" id="update-settings-link" hidden>App updates</a>
             </nav>
             <div class="settings-content">
+              <article class="settings-card" id="update-settings" hidden>
+                <div class="settings-heading">
+                  <span class="setting-icon" aria-hidden="true">↻</span>
+                  <div>
+                    <h3>App updates</h3>
+                    <p id="desktop-update-version"></p>
+                  </div>
+                </div>
+                <label class="setting-row">
+                  <span>
+                    <strong>Automatic updates</strong>
+                    <small id="desktop-update-note"></small>
+                  </span>
+                  <input id="desktop-update-auto" class="setting-check" type="checkbox" />
+                </label>
+                <div class="settings-data-actions">
+                  <button type="button" class="primary" id="desktop-update-check">Check for updates</button>
+                </div>
+                <p id="desktop-update-status" class="fine" role="status"></p>
+              </article>
               <article class="settings-card" id="voice-settings">
                 <div class="settings-heading">
                   <span class="setting-icon">◖♪</span>

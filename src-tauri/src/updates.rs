@@ -9,7 +9,7 @@ use std::{
 };
 use tauri::{
     menu::{CheckMenuItem, MenuItem},
-    AppHandle, Manager, Wry,
+    AppHandle, Manager, WebviewWindow, Wry,
 };
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -26,6 +26,7 @@ pub struct Updates {
     installing: AtomicBool,
     pending: Mutex<Option<Pending>>,
     status: MenuItem<Wry>,
+    message: Mutex<String>,
     automatic: CheckMenuItem<Wry>,
 }
 impl Updates {
@@ -41,11 +42,31 @@ impl Updates {
             installing: AtomicBool::new(false),
             pending: Mutex::new(None),
             status,
+            message: Mutex::new("Ready to check for updates.".into()),
             automatic,
         }
     }
-    fn status(&self, text: &str) {
+    fn snapshot(&self, app: &AppHandle) -> serde_json::Value {
+        serde_json::json!({
+            "version": app.package_info().version.to_string(),
+            "automatic": self.enabled.load(Ordering::SeqCst),
+            "busy": self.busy.load(Ordering::SeqCst),
+            "canInstall": supports_install(),
+            "message": self.message.lock().unwrap().as_str(),
+        })
+    }
+    fn publish(&self, app: &AppHandle) {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.eval(format!(
+                "window.showDesktopUpdateStatus?.({})",
+                self.snapshot(app)
+            ));
+        }
+    }
+    fn status(&self, app: &AppHandle, text: &str) {
+        *self.message.lock().unwrap() = text.into();
         let _ = self.status.set_text(text);
+        self.publish(app);
     }
     fn log(&self, text: &str) {
         use std::io::Write;
@@ -57,8 +78,8 @@ impl Updates {
             let _ = writeln!(file, "{text}");
         }
     }
-    pub fn toggle(&self) {
-        let enabled = !self.enabled.load(Ordering::SeqCst);
+    pub fn set_automatic(&self, app: &AppHandle, enabled: Option<bool>) {
+        let enabled = enabled.unwrap_or_else(|| !self.enabled.load(Ordering::SeqCst));
         // Commit to disk before changing runtime policy.
         if std::fs::write(
             self.profile.join("automatic-updates"),
@@ -68,15 +89,40 @@ impl Updates {
         {
             self.enabled.store(enabled, Ordering::SeqCst);
             let _ = self.automatic.set_checked(enabled);
-            self.status(if enabled {
-                "Automatic updates enabled"
+            let pending = self.pending.lock().unwrap();
+            let ready = pending.as_ref().map(|pending| enabled || pending.manual);
+            drop(pending);
+            if self.busy.load(Ordering::SeqCst) {
+                self.publish(app);
             } else {
-                "Automatic updates off — check manually"
-            });
+                self.status(
+                    app,
+                    match ready {
+                        Some(true) => {
+                            "Update ready. Quit Knightlight to install it, then reopen the app."
+                        }
+                        Some(false) => "Update downloaded. Check manually to install it on quit.",
+                        None if enabled => "Automatic updates enabled.",
+                        None => "Automatic updates off. You can check manually.",
+                    },
+                );
+            }
         } else {
-            self.status("Could not save update preference");
+            let _ = self
+                .automatic
+                .set_checked(self.enabled.load(Ordering::SeqCst));
+            self.status(app, "Could not save update preference.");
         }
     }
+}
+
+pub fn load_settings(window: &WebviewWindow) {
+    let app = window.app_handle();
+    let _ = window.eval(format!(
+        "{}\nwindow.showDesktopUpdateStatus?.({})",
+        include_str!("update-settings.js"),
+        app.state::<Updates>().snapshot(app)
+    ));
 }
 fn supports_install() -> bool {
     !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
@@ -103,16 +149,20 @@ pub fn start(app: AppHandle) {
     });
 }
 pub fn check(app: AppHandle, manual: bool) {
+    let state = app.state::<Updates>();
     if std::env::var_os("KNIGHTLIGHT_DESKTOP_SMOKE").is_some() {
+        state.status(
+            &app,
+            "Update check requested. Network checks are disabled in this test.",
+        );
         return;
     }
-    let state = app.state::<Updates>();
     if state.busy.swap(true, Ordering::SeqCst) {
         return;
     }
     tauri::async_runtime::spawn(async move {
         let state = app.state::<Updates>();
-        state.status("Checking for updates…");
+        state.status(&app, "Checking for updates…");
         let result = async {
             let updater = app
                 .updater_builder()
@@ -120,7 +170,10 @@ pub fn check(app: AppHandle, manual: bool) {
                 .build()?;
             if let Some(mut update) = updater.check().await? {
                 if !supports_install() {
-                    state.status("Update available — download from Releases");
+                    state.status(
+                        &app,
+                        "Update available. Download the new package from Releases.",
+                    );
                     if manual {
                         let _ = open::that(RELEASES);
                     }
@@ -135,7 +188,7 @@ pub fn check(app: AppHandle, manual: bool) {
                 {
                     return Err("Unexpected update download origin".into());
                 }
-                state.status("Downloading update in background…");
+                state.status(&app, "Downloading update in the background…");
                 update.timeout = Some(Duration::from_secs(20 * 60));
                 let path = state.profile.join("ready-update.bin");
                 let cached = std::fs::read(&path)
@@ -154,12 +207,20 @@ pub fn check(app: AppHandle, manual: bool) {
                 }
                 std::fs::rename(temp, &path)?;
                 state.log(&format!("Verified update {}", update.version));
+                let will_install = manual || state.enabled.load(Ordering::SeqCst);
                 *state.pending.lock().unwrap() = Some(Pending {
                     manual,
                     update,
                     path,
                 });
-                state.status("Update ready — installs when you quit");
+                state.status(
+                    &app,
+                    if will_install {
+                        "Update ready. Quit Knightlight to install it, then reopen the app."
+                    } else {
+                        "Update downloaded. Check manually to install it on quit."
+                    },
+                );
                 if manual {
                     notify(
                         &app,
@@ -167,7 +228,7 @@ pub fn check(app: AppHandle, manual: bool) {
                     );
                 }
             } else {
-                state.status("Knightlight is up to date");
+                state.status(&app, "Knightlight is up to date.");
                 if manual {
                     notify(&app, "You have the latest Knightlight release.");
                 }
@@ -176,7 +237,7 @@ pub fn check(app: AppHandle, manual: bool) {
         }
         .await;
         if let Err(error) = result {
-            state.status("Update check failed — try again later");
+            state.status(&app, "Could not check for updates. Try again later.");
             state.log(&format!("Update error: {error}"));
             if manual {
                 notify(
@@ -186,6 +247,7 @@ pub fn check(app: AppHandle, manual: bool) {
             }
         }
         state.busy.store(false, Ordering::SeqCst);
+        state.publish(&app);
     });
 }
 /// Returns true only when an intentional, successful quit should wait for installation.

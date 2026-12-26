@@ -4,6 +4,28 @@ setTimeout(async () => {
     if (!response.ok) throw Error('Backend unavailable');
     const data = await response.json();
     if (data.games.length) throw Error('Test profile contains personal games');
+    navigate('settings');
+    const updatePanel = document.getElementById('update-settings');
+    const automatic = document.getElementById('desktop-update-auto');
+    const check = document.getElementById('desktop-update-check');
+    const status = document.getElementById('desktop-update-status');
+    const waitForStatus = async (prefix) => {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        if (status.textContent.startsWith(prefix)) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw Error('Desktop update status missing: ' + prefix);
+    };
+    if (updatePanel.hidden || !document.getElementById('desktop-update-version').textContent)
+      throw Error('Desktop update settings missing');
+    const automaticAtLaunch = automatic.checked;
+    if (automaticAtLaunch) {
+      automatic.click();
+      await waitForStatus('Automatic updates off.');
+    }
+    check.click();
+    await waitForStatus('Update check requested.');
+    if (automatic.checked) throw Error('Manual check changed the automatic update preference');
     // Each transition must reach the compositor. A synchronous series of
     // click() calls ends on one frame and misses per-frame native resource leaks.
     const pages = ['puzzles', 'play', 'games', 'settings', 'overview'];
@@ -67,6 +89,7 @@ setTimeout(async () => {
     const metrics = new URLSearchParams({
       dom_ready_ms: Math.round(navigation?.domContentLoadedEventEnd || 0),
       scroll_frame_p95_ms: sorted[Math.floor(sorted.length * 0.95)].toFixed(1),
+      automatic_updates_at_launch: String(automaticAtLaunch),
     });
     location.href = 'knightlight-smoke://passed?' + metrics;
   } catch (error) {
