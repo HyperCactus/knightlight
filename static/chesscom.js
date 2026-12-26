@@ -2,7 +2,8 @@
 // check is due. Browser timers only wake it while Knightlight is open.
 let syncConnection = null,
   syncBusy = false,
-  syncTimer = null;
+  syncTimer = null,
+  historyImport = null;
 function syncLatestGame() {
   const name = syncConnection?.username;
   const latest =
@@ -33,6 +34,21 @@ function displaySync(message = "", failed = false) {
   $("#chess-sync").setAttribute("aria-busy", String(syncBusy));
   for (const input of $("#chess-sync").querySelectorAll("input, button")) {
     input.disabled = syncBusy;
+  }
+  const history = c?.history;
+  const importButton = $("#sync-history");
+  const historySummary = $("#sync-history-summary");
+  importButton.hidden = !linked || (!!history && !history.remaining && !historyImport);
+  importButton.disabled = syncBusy && (!historyImport || historyImport.paused);
+  importButton.textContent = historyImport
+    ? historyImport.paused ? "Pausing…" : "Pause import"
+    : history ? "Resume history import" : "Import full history";
+  historySummary.hidden = !linked || !history;
+  if (history) {
+    const months = history.checked + history.remaining;
+    const games = history.imported === 1 ? "1 game added" : history.imported + " games added";
+    historySummary.textContent = history.checked + " of " + months + " archive months checked · " + games +
+      (history.skipped ? " · " + history.skipped + " unsupported or invalid" : "");
   }
   if (linked) {
     if (!syncBusy) $("#sync-auto").checked = c.automatic;
@@ -75,20 +91,24 @@ async function runSync(action, changes = {}) {
   syncBusy = true;
   clearTimeout(syncTimer);
   const background = action === "check";
+  const archive = action === "history" ? { paused: false } : null;
+  historyImport = archive;
   const request = { action, ...changes };
-  const progress =
-    action === "connect"
-      ? "Checking the username and importing recent games…"
-      : action === "disconnect"
-        ? "Disconnecting…"
-        : action === "automatic"
-          ? "Saving…"
-          : "Checking for new games…";
+  const progress = {
+    history: "Importing your public game archives…",
+    connect: "Checking the username and importing recent games…",
+    disconnect: "Disconnecting…",
+    automatic: "Saving…",
+  }[action] || "Checking for new games…";
   displaySync(progress);
-  let problem = false,
-    message = "";
+  let problem = false, message = "", added = 0, linked = 0;
   try {
-    syncConnection = await api("chesscom", request);
+    do {
+      syncConnection = await api("chesscom", request);
+      added += syncConnection.indices.length;
+      linked += syncConnection.linked?.length || 0;
+      if (archive && syncConnection.history.remaining && !archive.paused) displaySync(progress);
+    } while (archive && syncConnection.history.remaining && !archive.paused);
     const c = syncConnection;
     if (action === "disconnect") {
       $("#sync-name").value = "";
@@ -98,17 +118,14 @@ async function runSync(action, changes = {}) {
       message = c.automatic
         ? "Automatic checks enabled."
         : "Automatic checks paused. You can still sync now.";
-    } else if (c.indices.length || c.linked?.length) {
-      // Refresh via the normal versioned poll. A background import must
-      // never select a new review or interrupt a game in progress.
-      profileAt = 0;
-      libraryDataVersion++;
-      await poll();
+    } else if (archive) {
+      message = c.history.remaining
+        ? "History import paused. You can resume from here."
+        : "Full public archive checked. Your games are in Game review.";
+    } else if (added || linked) {
       const changes = [];
-      if (c.indices.length)
-        changes.push(c.indices.length + (c.indices.length === 1 ? " new game" : " new games"));
-      if (c.linked?.length)
-        changes.push(c.linked.length + (c.linked.length === 1 ? " existing game linked" : " existing games linked"));
+      if (added) changes.push(added + (added === 1 ? " new game" : " new games"));
+      if (linked) changes.push(linked + (linked === 1 ? " existing game linked" : " existing games linked"));
       message = changes.join(", ") + ". Analysis runs in the background.";
       if (background) toast("Chess.com · " + message);
     } else if (action === "connect") {
@@ -124,7 +141,15 @@ async function runSync(action, changes = {}) {
       /* Keep the last known connection visible. */
     }
   } finally {
+    if (added || linked) {
+      // Refresh after the last committed batch, including after an error.
+      // A sync never selects a review or replaces a live board.
+      profileAt = 0;
+      libraryDataVersion++;
+      await poll();
+    }
     syncBusy = false;
+    historyImport = null;
     displaySync(message, problem);
     planSync(problem ? 60000 : 0);
   }
@@ -147,6 +172,12 @@ $("#sync-auto").onchange = () => {
     runSync("automatic", { enabled: $("#sync-auto").checked });
 };
 $("#sync-now").onclick = () => runSync("now");
+$("#sync-history").onclick = () => {
+  if (historyImport) {
+    historyImport.paused = true;
+    displaySync("Finishing the current archive month…");
+  } else runSync("history");
+};
 $("#sync-disconnect").onclick = () => runSync("disconnect");
 $("#library-chesscom").onclick = () => {
   navigate("settings");

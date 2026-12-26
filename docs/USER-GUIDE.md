@@ -24,7 +24,7 @@ Open **Settings → Your games** or choose **Chess.com** from **Game review**. E
 
 ![The Chess.com username field, import button and automatic import option in Settings](screenshots/chesscom.png)
 
-- The first import looks for up to 25 finished standard games across your three most recent monthly archives. Open **Review latest game** to start. For older games, use **Import games** with a PGN file. If a game is already in your library, Knightlight links your side without creating a second copy or replacing an existing player assignment.
+- The first import looks for up to 25 finished standard games across your three most recent monthly archives. Choose **Import full history** to go back through all public archive months. The import saves each month as it finishes. You can pause or close the app and use **Resume history import** later. Knightlight skips duplicate games and links your side in matching PGN imports.
 - Leave **Import new games automatically** on to check every 12 hours while the app is open and at launch when due. Use **Sync now** for a manual check. [Chess.com caches public data](https://support.chess.com/en/articles/9650547-what-is-the-pubapi-and-how-do-i-use-it), so recently finished games may take time to appear.
 - Turn off automatic imports to sync manually, or **Disconnect** to stop checking that username. Your imported games and analysis stay on this device.
 

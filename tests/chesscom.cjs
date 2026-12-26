@@ -33,11 +33,16 @@ fs.symlinkSync(
 fs.mkdirSync(path.join(account, "2026"), { recursive: true });
 const put = (filename, data) =>
   fs.writeFileSync(path.join(account, filename), JSON.stringify(data));
-const games = (mm, rows) => put("2026/" + mm, { games: rows });
+const monthPath = (month) => month.includes("/") ? month : "2026/" + month;
+const games = (month, rows) => {
+  const name = monthPath(month);
+  fs.mkdirSync(path.dirname(path.join(account, name)), { recursive: true });
+  put(name, { games: rows });
+};
 const archives = (months) =>
   put("archives", {
     archives: months.map(
-      (mm) => "https://api.chess.com/pub/player/speedy/games/2026/" + mm,
+      (month) => "https://api.chess.com/pub/player/speedy/games/" + monthPath(month),
     ),
   });
 const requests = () =>
@@ -365,6 +370,70 @@ function due() {
   console.log(
     "PASS fresh installation, manual-only connection, narrow review and profile selection across restart",
   );
+
+  archives(["2019/02", "01", "2023/10", "02"]);
+  const oldGames = Array.from({ length: 29 }, (_, n) =>
+    entry("Speedy", "Archive" + n, "2023-10-17", "1. e4 e5", "1-0"),
+  );
+  games("2023/10", [...oldGames, oldGames[0], { ...oldGames[1], rules: "chess960" }]);
+  games("2019/02", [entry("FirstOpponent", "Speedy", "2019-02-01", "1. e4 e5", "0-1")]);
+  const beforeHistory = await get("chesscom");
+  assert.equal(beforeHistory.history, null);
+  const previousVersion = JSON.parse(fs.readFileSync(saved));
+  delete previousVersion.history;
+  fs.writeFileSync(saved, JSON.stringify(previousVersion));
+  const historyRequests = requests().length;
+  await page.goto(base);
+  await wait(() => syncConnection?.username === "speedy" && data?.ready && !syncBusy);
+  await click('[data-page="games"]');
+  await click("#library-chesscom");
+  let releaseMonth, historyCalls = 0;
+  await page.route("**/api/chesscom", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST" && request.postDataJSON().action === "history" && ++historyCalls === 2)
+      await new Promise(resolve => { releaseMonth = resolve; });
+    await route.continue();
+  });
+  await click("#sync-history");
+  await wait(() => syncBusy && syncConnection.history?.checked === 1);
+  await click("#sync-history"); // Pause while the second archive month is in flight.
+  for (let n = 0; n < 50 && !releaseMonth; n++) await delay(20);
+  assert(releaseMonth, "Second archive request reached the browser route");
+  releaseMonth();
+  await wait(() => !syncBusy && syncConnection.history?.checked === 2);
+  assert.match(await page.textContent("#sync-history"), /resume/i);
+  assert.deepEqual(requests().slice(historyRequests), ["speedy/archives", "speedy/2026/02", "speedy/2026/01"]);
+  assert.equal((await get("chesscom")).next_check, beforeHistory.next_check);
+  assert.equal((await get("data")).games.length, 4);
+  await page.unroute("**/api/chesscom");
+
+  await page.goto("about:blank");
+  await stop();
+  await start(false);
+  await page.goto(base);
+  await wait(() => syncConnection?.history?.remaining === 2 && data?.ready);
+  await click('[data-page="games"]');
+  await click("#library-chesscom");
+  fs.writeFileSync(path.join(mock, "rate-limit"), "");
+  await click("#sync-history");
+  await wait(() => !syncBusy && syncConnection.problem);
+  assert.equal((await get("chesscom")).history.remaining, 2);
+  assert.equal((await action({ action: "history" })).status, 429);
+  const retry = JSON.parse(fs.readFileSync(saved));
+  retry.retry_after = 0;
+  fs.writeFileSync(saved, JSON.stringify(retry));
+  fs.unlinkSync(path.join(mock, "rate-limit"));
+  await click("#sync-history");
+  await wait(() => !syncBusy && syncConnection.history?.remaining === 0 && data?.games.length === 34);
+  assert.deepEqual((await get("chesscom")).history, { checked: 4, remaining: 0, imported: 30, skipped: 3 });
+  assert.deepEqual(requests().slice(-3), ["speedy/2023/10", "speedy/2023/10", "speedy/2019/02"]);
+  const complete = requests().length;
+  assert.equal((await action({ action: "history" })).status, 200);
+  assert.equal(requests().length, complete);
+  await click('[data-page="games"]');
+  assert.match(await page.locator("#review-select option").last().textContent(), /2019.02.01.*FirstOpponent vs Speedy/);
+  assert.deepEqual(errors, []);
+  console.log("PASS import every archive month beyond the recent cap, pause and resume across restart, retry rate limits, deduplicate and review oldest game");
 })()
   .catch((e) => {
     console.error(e);

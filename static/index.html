@@ -1614,7 +1614,7 @@
                     <span id="sync-badge">Public games</span>
                   </div>
                   <form id="sync-form">
-                    <p>Import up to 25 of your latest finished games. Only your public username is needed. No password or sign-in.</p>
+                    <p>Start with up to 25 recent games. You can import your full public history after connecting.</p>
                     <label for="sync-name">Your Chess.com username</label>
                     <div class="sync-entry">
                       <input id="sync-name" type="text" placeholder="Username" autocapitalize="none" spellcheck="false" autocomplete="off" maxlength="50" required />
@@ -1633,10 +1633,12 @@
                   </label>
                   <div class="sync-actions" id="sync-actions" hidden>
                     <button class="primary" id="sync-now">Sync now</button>
+                    <button class="secondary" id="sync-history" type="button">Import full history</button>
                     <button class="secondary" id="sync-view" hidden>Review latest game →</button>
                     <button class="text-button" id="sync-disconnect" title="Stop syncing and keep your imported games">Disconnect</button>
                   </div>
                   <p id="sync-message" role="status" aria-live="polite"></p>
+                  <p id="sync-history-summary" class="fine" hidden></p>
                   <small id="sync-privacy">Knightlight reads public archives from api.chess.com. Your library and analysis stay on this device.</small>
                 </section>
                 <div class="settings-data-actions">
@@ -1764,7 +1766,7 @@
     <script src="/endgames.js?v=1"></script>
     <script src="/ending.js?v=36"></script>
     <script src="/insights.js?v=2"></script>
-    <script src="/chesscom.js?v=1"></script>
+    <script src="/chesscom.js?v=2"></script>
     <script src="/flow.js?v=1"></script>
   </body>
 </html>

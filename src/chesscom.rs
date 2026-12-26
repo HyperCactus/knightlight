@@ -34,6 +34,17 @@ struct Connection {
     imported: usize,
     skipped: usize,
     problem: Option<String>,
+    history: Option<ArchiveImport>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct ArchiveImport {
+    // Oldest first, with the next month at the end. Save progress only after
+    // its games are stored so an interrupted import can retry safely.
+    pending: Vec<String>,
+    checked: usize,
+    imported: usize,
+    skipped: usize,
 }
 impl Connection {
     fn load() -> Result<Self, ApiError> {
@@ -45,10 +56,18 @@ impl Connection {
         history::write_json(Path::new(PATH), self).map_err(unavailable)
     }
     fn response(&self, indices: &[usize]) -> Json<Value> {
+        let history = self.history.as_ref().map(|history| {
+            json!({
+                "remaining": history.pending.len(),
+                "checked": history.checked,
+                "imported": history.imported,
+                "skipped": history.skipped,
+            })
+        });
         Json(json!({
             "username":self.username,"automatic":self.automatic,"checked":self.checked,
             "next_check":self.next_check,"retry_after":self.retry_after,"problem":self.problem,
-            "imported":self.imported, "skipped":self.skipped, "indices":indices
+            "imported":self.imported, "skipped":self.skipped, "indices":indices, "history":history
         }))
     }
 }
@@ -60,6 +79,7 @@ pub enum Action {
     Automatic { enabled: bool },
     Check,
     Now,
+    History,
     Disconnect,
 }
 
@@ -118,14 +138,7 @@ fn months(list: Archives, name: &str, since: i64) -> Result<Vec<String>, Failure
     for raw in list.archives {
         let raw = raw.to_ascii_lowercase();
         let v = raw.strip_prefix(&prefix).ok_or_else(Failure::archive)?;
-        let Some((y, m)) = v.split_once('/') else {
-            return Err(Failure::archive());
-        };
-        if y.len() != 4
-            || m.len() != 2
-            || !y.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit())
-            || !matches!(m.parse::<u8>(), Ok(1..=12))
-        {
+        if !valid_month(v) {
             return Err(Failure::archive());
         }
         if v >= earliest.as_str() {
@@ -135,6 +148,18 @@ fn months(list: Archives, name: &str, since: i64) -> Result<Vec<String>, Failure
     out.sort_unstable_by(|a, b| b.cmp(a));
     out.dedup();
     Ok(out)
+}
+
+fn valid_month(value: &str) -> bool {
+    value.split_once('/').is_some_and(|(year, month)| {
+        year.len() == 4
+            && month.len() == 2
+            && year
+                .bytes()
+                .chain(month.bytes())
+                .all(|b| b.is_ascii_digit())
+            && matches!(month.parse::<u8>(), Ok(1..=12))
+    })
 }
 
 struct Remote {
@@ -163,6 +188,14 @@ impl Remote {
             client,
             remaining: MAX_BYTES,
         })
+    }
+    async fn archives(&mut self, name: &str, since: i64) -> Result<Vec<String>, Failure> {
+        let list = self.read(name, "archives").await?;
+        months(
+            serde_json::from_slice(&list).map_err(|_| Failure::archive())?,
+            name,
+            since,
+        )
     }
     async fn read(&mut self, name: &str, part: &str) -> Result<Vec<u8>, Failure> {
         #[cfg(test)]
@@ -255,12 +288,12 @@ struct Batch {
     oldest: i64,
 }
 impl Batch {
-    fn add(&mut self, mut month: Month, name: &str, since: i64) {
+    fn add(&mut self, mut month: Month, name: &str, since: i64, limit: usize) {
         month
             .games
             .sort_by_key(|entry| std::cmp::Reverse(entry.end_time));
         for entry in month.games {
-            if entry.end_time < since || (since == 0 && self.games.len() >= INITIAL) {
+            if entry.end_time < since || self.games.len() >= limit {
                 break;
             }
             let stamp = entry.end_time;
@@ -275,6 +308,28 @@ impl Batch {
             }
         }
     }
+
+    async fn read_month(
+        mut self,
+        remote: &mut Remote,
+        name: &str,
+        month: &str,
+        since: i64,
+        limit: usize,
+    ) -> Result<Self, Failure> {
+        if !valid_month(month) {
+            return Err(Failure::archive());
+        }
+        let bytes = remote.read(name, month).await?;
+        let name = name.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let archive = serde_json::from_slice(&bytes).map_err(|_| Failure::archive())?;
+            self.add(archive, &name, since, limit);
+            Ok(self)
+        })
+        .await
+        .map_err(|_| Failure::archive())?
+    }
 }
 async fn fetch(c: &Connection) -> Result<Batch, Failure> {
     let mut remote = Remote::new()?;
@@ -283,27 +338,43 @@ async fn fetch(c: &Connection) -> Result<Batch, Failure> {
     // Re-read overlapping dates for delayed publication, including the
     // previous month at a boundary. Existing games are deduplicated locally.
     let since = c.first.max(c.newest - 2 * 86400);
-    let list = remote.read(name, "archives").await?;
-    let archives = months(
-        serde_json::from_slice(&list).map_err(|_| Failure::archive())?,
-        name,
-        since,
-    )?;
+    let archives = remote.archives(name, since).await?;
+    let limit = if since == 0 { INITIAL } else { usize::MAX };
     let mut batch = Batch::default();
     for month in archives.iter().take(if since == 0 { 3 } else { 12 }) {
-        let bytes = remote.read(name, month).await?;
-        let name = name.clone();
-        batch = tokio::task::spawn_blocking(move || {
-            let archive = serde_json::from_slice(&bytes).map_err(|_| Failure::archive())?;
-            batch.add(archive, &name, since);
-            Ok::<_, Failure>(batch)
-        })
-        .await
-        .map_err(|_| Failure::archive())??;
-        if since == 0 && batch.games.len() >= INITIAL {
+        batch = batch
+            .read_month(&mut remote, name, month, since, limit)
+            .await?;
+        if batch.games.len() >= limit {
             break;
         }
     }
+    Ok(batch)
+}
+
+async fn fetch_history(c: &mut Connection) -> Result<Batch, Failure> {
+    let mut remote = Remote::new()?;
+    let name = username(&c.username).map_err(|_| Failure::archive())?;
+    let history = match &mut c.history {
+        Some(history) => history,
+        slot @ None => {
+            let mut pending = remote.archives(&name, 0).await?;
+            pending.reverse();
+            slot.insert(ArchiveImport {
+                pending,
+                ..Default::default()
+            })
+        }
+    };
+    let Some(month) = history.pending.last() else {
+        return Ok(Batch::default());
+    };
+    let batch = Batch::default()
+        .read_month(&mut remote, &name, month, 0, usize::MAX)
+        .await?;
+    history.pending.pop();
+    history.checked += 1;
+    history.skipped += batch.skipped;
     Ok(batch)
 }
 
@@ -324,6 +395,7 @@ pub async fn action(
     let now = Utc::now().timestamp();
     let mut c = Connection::load()?;
     let connecting = matches!(action, Action::Connect { .. });
+    let historical = matches!(action, Action::History);
     match action {
         Action::Disconnect => {
             for path in [format!("{PATH}.bak"), PATH.to_string()] {
@@ -352,12 +424,26 @@ pub async fn action(
             c.save()?;
             return Ok(c.response(&[]));
         }
-        Action::Now | Action::Check => {}
+        Action::History
+            if c.history
+                .as_ref()
+                .is_some_and(|history| history.pending.is_empty()) =>
+        {
+            return Ok(c.response(&[]));
+        }
+        Action::Now | Action::Check | Action::History => {}
     }
     if c.retry_after > now {
         return Err(error(StatusCode::TOO_MANY_REQUESTS, RATE_LIMITED));
     }
-    let batch = match tokio::time::timeout(Duration::from_secs(60), fetch(&c))
+    let fetch = async {
+        if historical {
+            fetch_history(&mut c).await
+        } else {
+            fetch(&c).await
+        }
+    };
+    let batch = match tokio::time::timeout(Duration::from_secs(60), fetch)
         .await
         .unwrap_or_else(|_| Err(Failure::offline()))
     {
@@ -365,7 +451,9 @@ pub async fn action(
         Err(Failure(message, wait)) => {
             if !connecting {
                 c.problem = Some(message.into());
-                c.next_check = now + wait;
+                if !historical || message == RATE_LIMITED {
+                    c.next_check = now + wait;
+                }
                 if message == RATE_LIMITED {
                     c.retry_after = c.next_check;
                 }
@@ -392,16 +480,22 @@ pub async fn action(
         )?;
         let indices: Vec<usize> =
             serde_json::from_value(result["indices"].clone()).map_err(unavailable)?;
-        c.checked = now;
-        c.next_check = now + CHECK_INTERVAL;
         c.retry_after = 0;
         c.problem = None;
-        c.newest = c.newest.max(batch.newest);
-        if c.first == 0 {
-            c.first = batch.oldest;
+        if historical {
+            if let Some(history) = &mut c.history {
+                history.imported += indices.len();
+            }
+        } else {
+            c.checked = now;
+            c.next_check = now + CHECK_INTERVAL;
+            c.newest = c.newest.max(batch.newest);
+            if c.first == 0 {
+                c.first = batch.oldest;
+            }
+            c.imported = indices.len();
+            c.skipped = batch.skipped;
         }
-        c.imported = indices.len();
-        c.skipped = batch.skipped;
         c.save()?;
         let mut response = c.response(&indices);
         response.0["linked"] = result["linked"].clone();
@@ -501,7 +595,7 @@ mod tests {
         let mut games: Vec<_> = (1..=100).map(online).collect();
         games.extend([variant, invalid]);
         let mut batch = Batch::default();
-        batch.add(Month { games }, "speedy", 0);
+        batch.add(Month { games }, "speedy", 0, INITIAL);
         assert_eq!(
             (batch.games.len(), batch.newest, batch.oldest, batch.skipped),
             (25, 100, 76, 2)
