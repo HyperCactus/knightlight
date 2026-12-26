@@ -2,15 +2,10 @@
 // review diagrams and continuations, which can change FEN without a move API.
 const assistMaps = new Map(),
   assistRequests = new Map();
-let puzzleAutoAssist = false,
-  puzzleWrongStreak = 0;
 
 function assistKey(fen) {
   // Control depends on piece placement, not turn, castling or en-passant rights.
   return fen.split(" ")[0];
-}
-function assistEnabled(name) {
-  return preferences.assist || (name === "puzzle" && puzzleAutoAssist);
 }
 function assistSide(name) {
   if (name === "play" || name === "opening" || name === "endgame") return boards[name].playerSide || "white";
@@ -34,7 +29,7 @@ function renderAssist(name) {
     board = $("#" + name + "-board");
   const button = $("#" + name + "-assist");
   if (!button) return;
-  const enabled = assistEnabled(name),
+  const enabled = preferences.assist,
     key = assistKey(state.fen);
   button.setAttribute("aria-pressed", String(enabled));
   button.textContent = enabled ? "◉ Assist on" : "◎ Assist off";
@@ -93,8 +88,9 @@ function renderAssist(name) {
     })
     .catch(() => {
       assistRequests.delete(key);
+      if (!preferences.assist) return;
       for (const target of ["puzzle", "play", "game", "opening", "endgame"])
-        if (assistEnabled(target) && assistKey(boards[target].fen) === key)
+        if (assistKey(boards[target].fen) === key)
           $("#" + target + "-board").dataset.assistStatus = "error";
     });
   assistRequests.set(key, request);
@@ -102,21 +98,9 @@ function renderAssist(name) {
 function syncAssist() {
   for (const name of ["puzzle", "play", "game", "opening", "endgame"]) renderAssist(name);
 }
-function resetPuzzleAssist() {
-  puzzleAutoAssist = false;
-  puzzleWrongStreak = 0;
-  renderAssist("puzzle");
-}
-function assistAfterMistake() {
-  puzzleWrongStreak++;
-  if (puzzleWrongStreak !== 3 || assistEnabled("puzzle")) return false;
-  puzzleAutoAssist = true;
-  renderAssist("puzzle");
-  return true;
-}
 for (const name of ["puzzle", "play", "game", "opening", "endgame"])
   document
     .querySelector("#" + name + "-assist")
     .addEventListener("click", () =>
-      changePreference("assist", !assistEnabled(name)),
+      changePreference("assist", !preferences.assist),
     );

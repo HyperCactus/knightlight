@@ -155,13 +155,15 @@ async function wrong(page, revision) {
     await until(async () => (await get("data")).ready);
     const launchOptions = {
       headless: true,
-      args: ["--mute-audio"],
+      args: ["--mute-audio", "--enable-automation"],
       ...(process.env.CHESS_TEST_BROWSER
         ? { executablePath: process.env.CHESS_TEST_BROWSER }
         : {}),
     };
-    assert(launchOptions.args.includes("--mute-audio"));
     browser = await chromium.launch(launchOptions);
+    const cdp = await browser.newBrowserCDPSession();
+    assert((await cdp.send("Browser.getBrowserCommandLine")).arguments.includes("--mute-audio"));
+    await cdp.detach();
     for (const viewport of [
       { width: 1440, height: 1100 },
       { width: 390, height: 844 },
@@ -241,56 +243,26 @@ async function wrong(page, revision) {
         await startPosition("lichess-fork", 0, true);
       });
       await page.locator("#puzzle-assist").click(); // Turn the manual preference off.
-      for (let n = 1; n <= 3; n++) {
-        await wrong(page, n);
+      for (let revision = 1; revision <= 4; revision++) {
+        await wrong(page, revision);
         assert.equal(
-          await page.evaluate(() => assistEnabled("puzzle")),
-          n === 3,
+          await page.locator("#puzzle-assist").getAttribute("aria-pressed"),
+          "false",
+          `Assist stays off after miss ${revision}`,
         );
+        assert.equal(await page.locator("#puzzle-board [data-assist]").count(), 0);
       }
-      assert.equal(
-        await page.evaluate(() => preferences.assist),
-        false,
-        "Automatic help must not change the saved preference",
-      );
-      await checkMap(page, "puzzle", "white");
-      await page.locator("#puzzle-assist").scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: `/tmp/chess-assist-${viewport.width}.png`,
-        fullPage: true,
-      });
       await page.locator("#puzzle-assist").click();
-      assert.match(
-        await page.locator("#puzzle-message").textContent(),
-        /assist is off/i,
-      );
-      await wrong(page, 4);
-      assert.equal(
-        await page.evaluate(() => assistEnabled("puzzle")),
-        false,
-        "A fourth miss must respect the user's Off choice",
-      );
+      await checkMap(page, "puzzle", "white");
       await page.locator('#puzzle-board [data-square="e5"]').click();
       await page.locator('#puzzle-board [data-square="f7"]').click();
       await page.waitForFunction(
         () => !boards.puzzle.busy && activeDrill.turns === 1,
       );
-      assert.equal(await page.evaluate(() => puzzleWrongStreak), 0);
-      await page.evaluate(async () => {
-        await startPosition("lichess-fork", 0, true);
-      });
-      for (let n = 1; n <= 3; n++) await wrong(page, n);
-      assert(await page.evaluate(() => puzzleAutoAssist));
+      await checkMap(page, "puzzle", "white");
       await page.evaluate(async () => {
         await startPosition("lichess-black-mates", 0, true);
       });
-      assert.equal(
-        await page.evaluate(() => assistEnabled("puzzle")),
-        false,
-        "A new puzzle starts with the user's preference",
-      );
-      assert.equal(await page.evaluate(() => puzzleWrongStreak), 0);
-      await page.locator("#puzzle-assist").click();
       const blackMap = await checkMap(page, "puzzle", "black");
       await page.locator("#puzzle-flip").click();
       assert.deepEqual(await checkMap(page, "puzzle", "black"), blackMap);
@@ -359,7 +331,7 @@ async function wrong(page, revision) {
       await page.locator('[data-page="settings"]').click();
       assert(await page.locator("#pref-assist").isChecked());
       await page.locator("#pref-assist").uncheck();
-      assert.equal(await page.evaluate(() => assistEnabled("puzzle")), false);
+      assert.equal(await page.locator("#puzzle-assist").getAttribute("aria-pressed"), "false");
       await page.locator("#pref-assist").check();
       // Review maps follow the recorded player's colour too.
       await page.locator('[data-page="games"]').click();
@@ -385,7 +357,7 @@ async function wrong(page, revision) {
       assert.deepEqual(errors, []);
       await page.close();
       console.log(
-        `PASS ${viewport.width}px: exact team maps, overlap, flips, manual toggle/selection/busy/lesson safety, 3-miss activation, reset, opt-out, settings, persistence and stale-response safety`,
+        `PASS ${viewport.width}px: Assist stays off after four misses, manual toggles persist, and maps follow position, side and lessons`,
       );
     }
   } finally {

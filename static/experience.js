@@ -226,11 +226,6 @@ function syncSettings() {
 function changePreference(key, value) {
   const previous = preferences[key];
   preferences[key] = value;
-  if (key === "assist") {
-    if (puzzleAutoAssist && !value)
-      message("puzzle", "Assist is off. Try your next idea.", "try-again");
-    puzzleAutoAssist = false;
-  }
   savePreferences();
   voiceEnabled = preferences.voice;
   soundEnabled = preferences.sound;
@@ -277,7 +272,6 @@ $("#reset-preferences").onclick = () => {
   $("#play-style").value = preferences.botStyle;
   $("#bot-rating").value = preferences.botRating;
   level = preferences.botLevel;
-  puzzleAutoAssist = false;
   savePreferences();
   voiceEnabled = preferences.voice;
   soundEnabled = preferences.sound;

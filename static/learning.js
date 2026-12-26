@@ -625,7 +625,6 @@ async function startPosition(id, replacements = 0, replay = false) {
   currentPuzzle = { ...p };
   puzzlePreview = null;
   puzzleSolved = false;
-  resetPuzzleAssist();
   hintStep = 0;
   drillTranscript = [];
   $("#puzzle-return").hidden = true;
@@ -763,12 +762,6 @@ async function playDrill(move) {
     );
     await delay(550);
     Object.assign(s, old, { wrong: null, selected: null });
-    if (assistAfterMistake())
-      message(
-        "puzzle",
-        "Try again. Assist is on: teal shows your control, coral shows your opponent’s.",
-        "try-again",
-      );
     renderBoard("puzzle");
     // Do not reveal the engine alternative on a failed attempt. Let the
     // player replay just their move and the refutation, then try again.
@@ -793,7 +786,6 @@ async function playDrill(move) {
     }
     prefetchLesson(puzzleLessonRecord, () => version === puzzleVersion);
   }
-  puzzleWrongStreak = 0;
   Object.assign(s, {
     fen: r.player_step.fen,
     lastMove: [move.slice(0, 2), move.slice(2, 4)],
