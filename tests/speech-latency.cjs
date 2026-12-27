@@ -90,12 +90,15 @@ async function speech(text, options = {}) {
     await page.evaluate(() => stopSpeech());
     measurements.browser_common_phrase_ms = await measure('Your move.');
     await page.evaluate(() => stopSpeech());
-    // Exercise sentence-boundary pause/resume, exact order, and final-only ended.
-    await speech('Protect your king before starting the attack.'); await speech('Then activate your rook along the open file.');
+    // Exercise clip changes, including speeds above and below 1×.
+    await speech('Protect your king before starting the attack.');
+    await speech('Then activate your rook along the open file.');
+    await speech('Keep the pawn chain intact while your pieces regroup.');
     await page.evaluate(async () => {
       window.segmentEvents = []; window.finalEnds = 0;
-      speechAudio = await coachAudio('Protect your king before starting the attack. Then activate your rook along the open file.');
-      speechAudio.addEventListener('playing', () => segmentEvents.push(speechAudio.currentSrc));
+      changePreference('speed', 1.25);
+      speechAudio = await coachAudio('Protect your king before starting the attack. Then activate your rook along the open file. Keep the pawn chain intact while your pieces regroup.');
+      speechAudio.addEventListener('playing', () => segmentEvents.push({ src: speechAudio.currentSrc, speed: speechAudio.playbackRate }));
       speechAudio.onended = () => finalEnds++;
       configureSpeech(speechAudio); await speechAudio.play();
     });
@@ -106,6 +109,16 @@ async function speech(text, options = {}) {
     assert.equal(await page.evaluate(() => finalEnds), 0);
     await page.evaluate(() => speechAudio.play());
     await page.waitForFunction(() => segmentEvents.length === 2);
+    assert.deepEqual(await page.evaluate(() => segmentEvents.map(clip => clip.speed)), [1.25, 1.25]);
+    await page.evaluate(() => {
+      changePreference('speed', 0.9);
+      if (speechAudio.playbackRate !== 0.9) throw Error('Speed changes must apply to the current clip');
+      speechAudio.dispatchEvent(new Event('ended'));
+    });
+    await page.waitForFunction(() => segmentEvents.length === 3);
+    const clips = await page.evaluate(() => segmentEvents);
+    assert.equal(new Set(clips.map(clip => clip.src)).size, 3);
+    assert.deepEqual(clips.map(clip => clip.speed), [1.25, 1.25, 0.9]);
     await page.evaluate(() => speechAudio.dispatchEvent(new Event('ended')));
     assert.equal(await page.evaluate(() => finalEnds), 1);
     await page.evaluate(() => stopSpeech());
@@ -155,7 +168,7 @@ async function speech(text, options = {}) {
     await page.unroute('**/api/speech');
     console.log('PASS a busy speculative request immediately yields to requested speech');
     assert.deepEqual(errors, []);
-    console.log('PASS same text/voice sentence playback, pause across clips, final-only completion and muted first-playing measurements');
+    console.log('PASS each sentence keeps the selected speed, live speed changes carry across clips, and pause and completion work end to end');
     fs.writeFileSync(path.join(root, 'reports/speech-latency.json'), JSON.stringify(measurements, null, 2) + '\n');
     console.log(JSON.stringify(measurements, null, 2));
   } finally {

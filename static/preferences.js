@@ -158,6 +158,8 @@ if (recoverPendingPreferences || (!serverPreferences && hasLegacyPreferences)) s
 else cachePreferences(false);
 function configureSpeech(audio) {
   audio.volume = preferences.voiceVolume / 100;
+  // Loading the next sentence restores the media element's default rate.
+  audio.defaultPlaybackRate = preferences.speed;
   audio.playbackRate = preferences.speed;
   audio.preservesPitch = true;
 }

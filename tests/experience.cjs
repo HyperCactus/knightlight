@@ -171,6 +171,23 @@ async function post(route, body, status = 200) {
     await page.waitForFunction(
       () => speechAudio && !speechAudio.paused && reviewPlayback.playing,
     );
+    const backgrounded = await page.evaluate(() => {
+      const lesson = visualLesson, audio = speechAudio, fen = boards.game.fen;
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      try {
+        document.dispatchEvent(new Event("visibilitychange"));
+        return visualLesson === lesson && lesson.paused &&
+          speechAudio === audio && audio.paused && boards.game.fen === fen &&
+          reviewPlayback.running && !reviewPlayback.playing;
+      } finally {
+        delete document.hidden;
+      }
+    });
+    assert(backgrounded, "Switching away must pause and preserve the active explanation");
+    await page.locator("#review-play").click();
+    await page.waitForFunction(
+      () => speechAudio && !speechAudio.paused && reviewPlayback.playing,
+    );
     assert.match(
       await page.locator("#guided-caption").textContent(),
       /Key move/,
@@ -197,10 +214,27 @@ async function post(route, body, status = 200) {
     await page.locator("#guided-exit").click();
     await page.locator("#first-move").click();
     await page.waitForFunction(() => !reviewPlayback.seeking);
+    await page.evaluate(() => {
+      // Model a platform blocking the first attempt to start narration.
+      const play = HTMLMediaElement.prototype.play;
+      let blocked = false;
+      HTMLMediaElement.prototype.play = function () {
+        if (blocked) return play.call(this);
+        blocked = true;
+        HTMLMediaElement.prototype.play = play;
+        return Promise.reject(new DOMException("Playback needs a user gesture", "NotAllowedError"));
+      };
+    });
     await page.locator("#review-blunder").click();
     await page.waitForFunction(() => !reviewPlayback.seeking);
+    await page.locator("#enable-audio").waitFor({ state: "visible" });
+    await page.evaluate(() => {
+      window.awaitingAudio = { lesson: visualLesson, audio: speechAudio };
+    });
+    assert(await page.evaluate(() => awaitingAudio.audio?.paused));
+    await page.locator("#enable-audio").click();
     await page.waitForFunction(
-      () => speechAudio && !speechAudio.paused,
+      () => visualLesson === awaitingAudio.lesson && speechAudio === awaitingAudio.audio && !speechAudio.paused,
       {},
       { timeout: 30000 },
     );
@@ -208,11 +242,12 @@ async function post(route, body, status = 200) {
     assert.equal(await page.evaluate(() => speechAudio), null);
     assert.equal(await page.evaluate(() => visualLesson), null);
     console.log(
-      "PASS default automatic synchronized coaching, live pitch-preserving speed, automatic board return and one-click mute",
+      "PASS synchronized coaching, live speed, tab-switch pause, audio permission recovery, automatic board return and one-click mute",
     );
     await page.locator("#settings-open").click();
     assert(await page.locator("#settings.active").count());
-    assert.equal(await page.locator(".settings-card").count(), 5);
+    assert.equal(await page.locator(".settings-card:visible").count(), 5);
+    assert(await page.locator("#update-settings").isHidden());
     await page.locator("#pref-voice-name").selectOption("bf_emma");
     await page.locator("#pref-speed").fill("0.9");
     await page.locator("#pref-speed").dispatchEvent("input");

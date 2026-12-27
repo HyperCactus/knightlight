@@ -358,7 +358,7 @@ function interruptCoachForAction(event) {
   if (
     !visualLesson ||
     event.target.closest(
-      ".lesson-player,.context-return,#review-play,.assist-toggle",
+      ".lesson-player,.context-return,#review-play,.assist-toggle,#audio-unlock",
     )
   )
     return;
@@ -378,7 +378,10 @@ document.addEventListener("pointerdown", interruptCoachForAction, {
 // Keyboard and assistive-technology activations have no preceding pointerdown.
 document.addEventListener("click", interruptCoachForAction, { capture: true });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopSpeech();
+  if (!document.hidden) return;
+  if (typeof reviewPlayback !== "undefined" && reviewPlayback.running)
+    pauseReviewPlayback();
+  else stopSpeech();
 });
 $("#enable-audio").onclick = () => {
   userActivatedAudio = true;

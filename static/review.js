@@ -389,9 +389,6 @@ document.addEventListener(
   },
   { capture: true },
 );
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) pauseReviewPlayback();
-});
 document.addEventListener("keydown", (event) => {
   if (
     event.code === "Space" &&

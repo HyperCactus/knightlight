@@ -596,6 +596,13 @@ async function lessonStep(index) {
   let failedVoice = false;
   const voiceFailed = (error) => {
     if (!valid() || failedVoice) return;
+    if (error.name === "NotAllowedError" && speechAudio) {
+      // Keep the prepared audio so Enable audio can play it on the click.
+      speechAudio.pause();
+      buttons[1].textContent = "Resume voice";
+      $("#audio-unlock").hidden = false;
+      return;
+    }
     failedVoice = true;
     speechAudio?.pause();
     speechAudio = null;
@@ -603,8 +610,7 @@ async function lessonStep(index) {
     $("#voice-toggle").classList.remove("speaking");
     l.spoken = false;
     buttons[1].textContent = "Listen";
-    if (error.name === "NotAllowedError") $("#audio-unlock").hidden = false;
-    else if (error.name !== "AbortError") {
+    if (error.name !== "AbortError") {
       toast("Voice unavailable. You can continue with the visual explanation.");
       if (l.returnOnFinish || l.automatic)
         wait(
